@@ -127,7 +127,7 @@ phone = await device('phone', { ...devices['iPhone 13'] }, `${PHONE_BASE}j/${tok
 
 await step('the link shows the trip and asks to sign in', async () => {
   await phone.page.getByRole('button', { name: 'Sign in with Google to join' }).waitFor({ timeout: 20000 })
-  assert(flat(await phone.page.locator('body').innerText()).includes('Münih ve Nürnberg'), 'the trip is not on the invite page')
+  assert(flat(await phone.page.locator('body').innerText()).toLowerCase().includes('münih ve nürnberg'), 'the trip is not on the invite page')
 })
 
 await step('Sign in goes to Google’s page (the redirect a phone uses)', async () => {
@@ -176,6 +176,40 @@ await step('the profile of the new account is in the cloud', async () => {
     return !!(await T.social.backend.value.getProfile(T.cloud.user.value.uid))
   })
   assert(has, 'no profile for the new account')
+})
+
+// ---------- another friend signs in on the landing page first, then opens the link ----------
+const second = await device('phone2', { ...devices['Pixel 7'] }, PHONE_BASE)
+phone = second
+await step('a second phone signs in from the landing page (redirect) and gets a profile', async () => {
+  const p = second.page
+  await p.getByRole('button', { name: /Sign in with Google|Continue with Google|Get started/i }).first().click({ timeout: 20000 })
+  await p.waitForURL(/emulator\/auth\/handler/, { timeout: 20000 })
+  await p.getByText(/Add new account/i).click({ timeout: 15000 })
+  await p.locator('#email-input, input[type=email], input[name=email]').first().fill('emre2@example.com')
+  const nameBox = p.locator('#display-name-input, input[name=displayName]').first()
+  if (await nameBox.count()) await nameBox.fill('Emre Turan')
+  await p.getByRole('button', { name: /Sign in with Google/i }).click()
+  await p.waitForURL(u => u.toString().startsWith(PHONE_BASE), { timeout: 30000 })
+  await p.waitForFunction(() => window.__travelsTest?.cloud.user.value?.email === 'emre2@example.com' && window.__travelsTest.social.ready.value, null, { timeout: 30000 })
+  await p.waitForFunction(async () => {
+    const T = window.__travelsTest
+    return !!(await T.social.backend.value.getProfile(T.cloud.user.value.uid))
+  }, null, { timeout: 20000, polling: 500 })
+})
+
+await step('the second phone opens the link, already signed in, and joins', async () => {
+  const p = second.page
+  await p.goto(`${PHONE_BASE}j/${token}`)
+  const btn = p.getByRole('button', { name: 'Join Münih ve Nürnberg' })
+  await btn.waitFor({ timeout: 30000 })
+  await p.waitForFunction(() => {
+    const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Join Münih'))
+    return b && !b.disabled
+  }, null, { timeout: 30000 })
+  await btn.click()
+  await p.waitForURL(/\/trips\/[^/]+\/(now|plan)/, { timeout: 30000 })
+  await p.getByText('Marienplatz').first().waitFor({ timeout: 20000 })
 })
 
 console.log(`\n${passed} passed, ${problems.length} failed`)
