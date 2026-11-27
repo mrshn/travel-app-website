@@ -54,6 +54,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: npx -y firebase-tools@15 emulators:exec --only auth,firestore,storage --project demo-travels "node tests/e2e/social-cloud.e2e.mjs"
 
+      # A friend's phone joining a group trip from an invite link, with the real sign-in redirect.
+      - name: Run the join-link test
+        if: ${{ !cancelled() }}
+        run: npx -y firebase-tools@15 emulators:exec --only auth,firestore,storage --project demo-travels "node tests/e2e/join-link.e2e.mjs"
+
       - name: Show what the emulators said
         if: failure()
         run: |
