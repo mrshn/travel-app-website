@@ -4,7 +4,8 @@
 // silently if it wasn't changed there, otherwise the app offers the update.
 import type { Trip } from '#shared/types/trip'
 import { berlinTrip } from './berlin'
+import { berlinNyeTrip } from './berlin-nye'
 import { munichTrip } from './munich'
 import { romeTrip } from './rome'
 
-export const SEED_TRIPS: Trip[] = [romeTrip, berlinTrip, munichTrip]
+export const SEED_TRIPS: Trip[] = [romeTrip, berlinTrip, munichTrip, berlinNyeTrip]
