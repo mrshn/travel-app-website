@@ -46,7 +46,9 @@ export default defineNuxtConfig({
     },
   },
   pwa: {
-    registerType: 'autoUpdate',
+    // A new version waits until you tap Update (the notice, or Settings), or until the app is fully closed and opened
+    // again: never a reload under your thumb. No skipWaiting for that reason.
+    registerType: 'prompt',
     manifest: {
       name: 'Travels: trip companion',
       short_name: 'Travels',
@@ -64,6 +66,8 @@ export default defineNuxtConfig({
       ],
     },
     workbox: {
+      // The first install still controls the page at once, so the app works offline from its first visit.
+      clientsClaim: true,
       navigateFallback: base,
       // Standalone pages kept in public/archive open as themselves, not as the app. So do Firebase's own pages under
       // /__/ (/__/auth/handler and /__/auth/iframe carry Google sign-in on the app's own address): served as the app,
