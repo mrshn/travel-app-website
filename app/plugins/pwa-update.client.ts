@@ -1,7 +1,8 @@
 // A new version of Travels never reloads the app under your thumb. The service worker waits (registerType
-// "prompt"), and this plugin says so once, quietly, at a calm moment: no sheet open, no field in focus, not on a
-// form page. "Update" applies it; otherwise it starts by itself the next time the app is fully closed and opened.
-// Settings always shows the same state and has its own "Update now".
+// "prompt"), and this plugin says so once, quietly, at a calm moment: no sheet open, no field in focus, not on a form
+// page or a trip's Costs. The notice never updates in place: its one action opens Settings, whose "Update now" is the
+// only way into the new version from inside the app. Otherwise it starts the next time the app is fully closed and
+// opened again.
 
 /** How long the notice stays, in ms. */
 const SHOW_MS = 8000
@@ -42,14 +43,13 @@ export default defineNuxtPlugin({
         calmLooks = 0
       }
 
-      function applyUpdate() {
-        // Checked again at tap time: a sheet may have opened, or a field gained focus, since the notice came up.
+      function openSettings() {
+        // Checked again at tap time: leaving now would drop a sheet or a field you started since the notice came up.
         if (!isCalm()) {
           toast('Finish what you are doing, then update from Settings', { tone: 'info' })
           return
         }
-        // The waiting version takes over and the page reloads into it: only ever after this tap.
-        void pwa!.updateServiceWorker(true)
+        void navigateTo({ path: '/settings', hash: '#app-version' })
       }
 
       function look() {
@@ -61,10 +61,10 @@ export default defineNuxtPlugin({
         if (calmLooks < 2) return
         stop()
         shown++
-        toast('A new version of Travels is ready', {
+        toast('A new version is ready. Update it in Settings when you\'re done.', {
           tone: 'info',
           ms: SHOW_MS,
-          action: { label: 'Update', run: applyUpdate },
+          action: { label: 'Settings', run: openSettings },
         })
       }
 

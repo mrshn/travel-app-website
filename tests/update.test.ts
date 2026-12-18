@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isFormPath, isTypingField, updateBlocker } from '../shared/utils/update'
+import { isDraftPath, isFormPath, isTypingField, updateBlocker } from '../shared/utils/update'
 
 describe('when an update may offer itself', () => {
   it('knows the form pages', () => {
@@ -13,6 +13,16 @@ describe('when an update may offer itself', () => {
     expect(isFormPath('/trips/rome-sample/plan')).toBe(false)
     expect(isFormPath('/trips/settings-trip/now')).toBe(false)
     expect(isFormPath('/notes/settings')).toBe(false)
+  })
+
+  it('knows the pages that hold a draft focus cannot show', () => {
+    expect(isDraftPath('/trips/rome-sample/costs')).toBe(true)
+    expect(isDraftPath('/trips/rome-sample/costs/')).toBe(true)
+    expect(isDraftPath('/trips/rome-sample/costs?add=1')).toBe(true)
+    expect(isDraftPath('/trips/rome-sample/costs#x')).toBe(true)
+    expect(isDraftPath('/trips/costs/now')).toBe(false)
+    expect(isDraftPath('/trips/rome-sample/plan')).toBe(false)
+    expect(isDraftPath('/costs')).toBe(false)
   })
 
   it('counts fields you type or pick in, not ticks and buttons', () => {
@@ -37,5 +47,6 @@ describe('when an update may offer itself', () => {
     expect(updateBlocker({ ...calm, path: '/trips/new' })).toBe('form')
     expect(updateBlocker({ ...calm, path: '/settings' })).toBe('form')
     expect(updateBlocker({ ...calm, path: '/trips/rome-sample/settings' })).toBe('form')
+    expect(updateBlocker({ ...calm, path: '/trips/rome-sample/costs' })).toBe('draft')
   })
 })

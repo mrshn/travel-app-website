@@ -2,9 +2,12 @@
 // W2, W6, W7 and W8, and the landing's sign-in button), on phone-sized Chromium from ./lib.mjs:
 //   node tests/e2e/landing.e2e.mjs            (against TRAVELS_URL or the dev server)
 //   node tests/e2e/landing.e2e.mjs --build    (serves .output/public on port 4173 and checks that)
+// With --build it also checks that a new version never reloads the app without a tap (U1 to U5, docs/ux/decisions.md,
+// slice 03): build A and a build B made from it are served in turn from port 4185.
 // Nothing here reaches Firebase or Google: every request that would leave the app's own address is stopped (and noted),
 // and the devices sign in only as lib.mjs's made-up TEST_ACCOUNT, remembered on the device.
-import { readFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -618,6 +621,9 @@ try {
     await ctxClose(d)
   }
 
+  // ---------- U1 to U5: a new version waits for your tap (slice 03) ----------
+  if (srv) await newVersionChecks()
+
   // ---------- copy ----------
   await check('no em dash in the files of this package; the page head reads "Travels: your trip, live" and keeps noindex', async () => {
     const files = ['app/pages/index.vue', 'app/components/LandingPage.vue', 'app/components/AccountCard.vue', 'app/pages/settings.vue', 'app/app.config.ts', 'nuxt.config.ts', 'tests/e2e/landing.e2e.mjs']
@@ -634,6 +640,211 @@ try {
 finally {
   await browser.close()
   await srv?.close()
+}
+
+/** What the update notice says (app/plugins/pwa-update.client.ts). */
+const NOTICE = 'A new version is ready. Update it in Settings when you\'re done.'
+
+/** Every file under a folder, as paths relative to it. */
+function filesIn(dir, rel = '') {
+  return readdirSync(join(dir, rel)).flatMap((f) => {
+    const r = rel ? `${rel}/${f}` : f
+    return statSync(join(dir, r)).isDirectory() ? filesIn(dir, r) : [r]
+  })
+}
+
+/**
+ * Build A (the generated site) and build B made from it: every page carries its build's stamp
+ * (<meta name="travels-build">), and B's service worker lists the pages under a new revision and its build has a new
+ * id, as a new build would. `put(name)` puts one of them in the folder served at one address.
+ */
+function twoBuilds() {
+  const src = join(ROOT, '.output/public')
+  const tmp = mkdtempSync(join(tmpdir(), 'travels-builds-'))
+  const dirs = {}
+  for (const name of ['A', 'B']) {
+    const dir = join(tmp, name)
+    cpSync(src, dir, { recursive: true })
+    for (const f of filesIn(dir).filter(f => f.endsWith('.html'))) {
+      const p = join(dir, f)
+      writeFileSync(p, readFileSync(p, 'utf8').replace('</head>', `<meta name="travels-build" content="${name}"></head>`))
+    }
+    if (name === 'B') {
+      const sw = join(dir, 'sw.js')
+      const text = readFileSync(sw, 'utf8')
+      const rev = /url:"\/",revision:"([^"]+)"/.exec(text)?.[1]
+      assert(rev, 'no revision for "/" in sw.js')
+      writeFileSync(sw, text.replaceAll(`revision:"${rev}"`, 'revision:"build-b"'))
+      const latest = join(dir, '_nuxt/builds/latest.json')
+      try {
+        writeFileSync(latest, JSON.stringify({ ...JSON.parse(readFileSync(latest, 'utf8')), id: 'build-b', timestamp: Date.now() }))
+      }
+      catch { /* no build manifest */ }
+    }
+    dirs[name] = dir
+  }
+  const live = join(tmp, 'live')
+  return {
+    live,
+    put(name) {
+      rmSync(live, { recursive: true, force: true })
+      cpSync(dirs[name], live, { recursive: true })
+    },
+    remove: () => rmSync(tmp, { recursive: true, force: true }),
+  }
+}
+
+/**
+ * U1 to U5 (docs/ux/decisions.md, slice 03 and rulings 3 and 4 of the challenge): with build A open and in control,
+ * build B is put in place and found. No page load happens until "Update now" in Settings, through a sheet opened and
+ * closed by its query, two tabs, a hidden then visible cycle and 70 s; the notice shows only at calm moments; offline,
+ * a cold reopen still opens A; online, Update now loads B.
+ */
+async function newVersionChecks() {
+  await check('U1 the built app has no outdated-build poll (builds/latest.json), and its service worker waits: skipWaiting only on a message, clientsClaim kept', async () => {
+    const out = join(ROOT, '.output/public')
+    const polls = filesIn(out).filter(f => f.endsWith('.js') && readFileSync(join(out, f), 'utf8').includes('builds/latest.json'))
+    assert(!polls.length, `builds/latest.json in ${polls.join(', ')}`)
+    const sw = readFileSync(join(out, 'sw.js'), 'utf8')
+    assert(sw.split('skipWaiting()').length === 2 && /"SKIP_WAITING"===\w+\.data\.type&&self\.skipWaiting\(\)/.test(sw), 'skipWaiting outside the SKIP_WAITING message')
+    assert(sw.includes('clientsClaim()'), 'no clientsClaim')
+  })
+
+  const builds = twoBuilds()
+  builds.put('A')
+  const two = await serveBuild(4185, builds.live)
+  const at = path => new URL(path, two.url).href
+  const d = await phone(browser, { sw: true })
+  const { ctx, page } = d
+  let loads = 0
+  page.on('load', () => loads++)
+  const stamp = p => p.evaluate(() => document.querySelector('meta[name="travels-build"]')?.content ?? null)
+  const sameLoad = () => page.evaluate(() => window.__sameLoad === true).catch(() => false)
+  const notices = () => page.evaluate(() => window.__notices ?? [])
+  const sheetOpen = () => page.evaluate(() => !!document.querySelector('[aria-modal="true"]'))
+  /** As if the phone showed another app, then this one again. */
+  const hideAndShow = async () => {
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await sleep(1500)
+    await page.evaluate(() => {
+      delete document.visibilityState
+      delete document.hidden
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+  let firstLoads = 0
+  try {
+    await check('U2 with build A open and in control, build B is found and waits; meanwhile a sheet opened by its query, and the notice waits until it closes, then shows once', async () => {
+      await page.goto(at(`trips/${TRIP}/now`), { waitUntil: 'domcontentloaded' })
+      await ready(page)
+      await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 20000 })
+      assert(await stamp(page) === 'A', `build ${await stamp(page)} opened`)
+      firstLoads = loads
+      await page.evaluate((text) => {
+        window.__sameLoad = true
+        window.__notices = []
+        const seen = new WeakSet()
+        new MutationObserver(() => {
+          for (const t of document.querySelectorAll('.toast')) {
+            if (seen.has(t) || t.querySelector('.txt')?.textContent.trim() !== text) continue
+            seen.add(t)
+            const el = document.activeElement
+            window.__notices.push({
+              path: location.pathname,
+              sheet: !!document.querySelector('[aria-modal="true"]'),
+              focus: el && el !== document.body ? el.tagName : null,
+              actions: [...t.querySelectorAll('button')].map(b => b.textContent.trim()),
+            })
+          }
+        }).observe(document.body, { childList: true, subtree: true })
+      }, NOTICE)
+      await go(page, 'plan?day=fri&stop=pantheon')
+      await until('the stop sheet', sheetOpen)
+      builds.put('B')
+      await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update())
+      await until('build B waiting', () => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting), 30000)
+      await sleep(5000)
+      assert(!(await notices()).length, `the notice showed over the sheet: ${JSON.stringify(await notices())}`)
+      await page.keyboard.press('Escape')
+      await until('the sheet to close', async () => !(await sheetOpen()))
+      await until('the notice', async () => (await notices()).length > 0, 10000)
+      const [n] = await notices()
+      assert(!n.sheet && !n.focus && !n.path.endsWith('/costs'), `not a calm moment: ${JSON.stringify(n)}`)
+      assert(JSON.stringify(n.actions) === '["Settings"]', `actions: ${JSON.stringify(n.actions)}`)
+      assert(await sameLoad() && loads === firstLoads, `the page loaded again (${loads - firstLoads})`)
+      assert(await stamp(page) === 'A', 'not build A')
+    })
+
+    await check('U3 no page load through a sheet opened and closed again by its query, two tabs and a hidden then visible cycle; on the return the notice shows once more, and its Settings opens the App version row, in view and focused', async () => {
+      await go(page, 'plan?day=fri&stop=pantheon')
+      await until('the stop sheet', sheetOpen)
+      await go(page, 'plan?day=fri')
+      await until('the sheet to close', async () => !(await sheetOpen()))
+      await go(page, 'now')
+      await go(page, 'plan')
+      await go(page, 'now')
+      await sleep(9000)
+      assert((await notices()).length === 1, `notices before the return: ${(await notices()).length}`)
+      await hideAndShow()
+      await until('the notice on the return', async () => (await notices()).length === 2, 10000)
+      const n = (await notices())[1]
+      assert(!n.sheet && !n.focus, `not a calm moment: ${JSON.stringify(n)}`)
+      await page.locator('.toast').filter({ hasText: NOTICE }).getByRole('button', { name: 'Settings' }).click()
+      await until('Settings', () => page.evaluate(() => location.pathname.endsWith('/settings')))
+      await until('the App version row in focus', () => page.evaluate(() => document.activeElement?.id === 'app-version'))
+      const box = await page.locator('#app-version').boundingBox()
+      const vh = page.viewportSize().height
+      assert(box && box.y >= 0 && box.y + box.height <= vh, `row out of view: ${JSON.stringify(box)} in ${vh}`)
+      const row = flat(await page.locator('#app-version').innerText())
+      assert(row.includes('A new version is ready') && row.includes('Update now'), `row: ${row}`)
+      assert(await sameLoad() && loads === firstLoads, `the page loaded again (${loads - firstLoads})`)
+    })
+
+    await check('U4 70 s later the page is still the same load, build A, the notice showed only those two times, and no page error', async () => {
+      for (let i = 0; i < 7; i++) await sleep(10000)
+      assert(await sameLoad() && loads === firstLoads, `the page loaded again (${loads - firstLoads})`)
+      assert(await stamp(page) === 'A', 'not build A')
+      assert((await notices()).length === 2, `notices: ${(await notices()).length}`)
+      assert(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting), 'build B no longer waits')
+      assert(!d.errors.length, d.errors.join(' / '))
+    })
+
+    await check('U5 offline, a cold reopen of the app still opens build A; online, Settings\' "Update now" (44 px) loads build B', async () => {
+      await ctx.setOffline(true)
+      const again = await ctx.newPage()
+      try {
+        await again.goto(at(`trips/${TRIP}/now`), { waitUntil: 'domcontentloaded' })
+        await ready(again)
+        assert(await stamp(again) === 'A', `offline reopen opened build ${await stamp(again)}`)
+        assert(await again.locator('.shell').count() === 1, 'no app shell offline')
+      }
+      finally {
+        await again.close()
+        await ctx.setOffline(false)
+      }
+      assert(await sameLoad() && loads === firstLoads, 'the first page loaded again')
+      const btn = page.getByRole('button', { name: 'Update now' })
+      const h = (await btn.boundingBox())?.height ?? 0
+      assert(h >= 44, `Update now is ${h} px tall`)
+      await btn.click()
+      await until('a load into the new version', async () => loads > firstLoads, 20000)
+      await ready(page)
+      assert(await stamp(page) === 'B', `after Update now: build ${await stamp(page)}`)
+      assert(!(await sameLoad()), 'the page did not load again')
+      const row = flat(await page.locator('#app-version').innerText())
+      assert(row.includes('Travels is up to date'), `row after the update: ${row}`)
+      assert(!d.errors.length, d.errors.join(' / '))
+    })
+  }
+  finally {
+    await ctx.close().catch(() => {})
+    await two.close()
+    builds.remove()
+  }
 }
 
 async function ctxClose(d) {

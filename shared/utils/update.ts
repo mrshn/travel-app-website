@@ -1,5 +1,5 @@
-// When a new version of the app may offer itself: never while you are in the middle of something. A reload then
-// would drop what you were typing (a cost, a stop, a new trip), so the notice waits for a calm moment.
+// When the notice of a new version may offer itself: never while you are in the middle of something (a cost, a stop,
+// a new trip). The notice only points to Settings, but it still waits for a calm moment so it never interrupts.
 
 /** What the screen is doing right now, as far as an update notice cares. */
 export interface UpdateMoment {
@@ -11,12 +11,21 @@ export interface UpdateMoment {
   typing: boolean
 }
 
-export type UpdateBlocker = 'sheet' | 'typing' | 'form'
+export type UpdateBlocker = 'sheet' | 'typing' | 'form' | 'draft'
 
 /** Pages that are one form: a new trip, a trip's settings, the app's settings. */
 export function isFormPath(path: string): boolean {
   const p = (path.split(/[?#]/)[0] ?? '').replace(/\/+$/, '') || '/'
   return p === '/trips/new' || p === '/settings' || /^\/trips\/[^/]+\/settings$/.test(p)
+}
+
+/**
+ * Pages that hold a draft the focus cannot show: a trip's Costs, whose keypad keeps a typed amount in memory while
+ * focus sits on its buttons.
+ */
+export function isDraftPath(path: string): boolean {
+  const p = (path.split(/[?#]/)[0] ?? '').replace(/\/+$/, '') || '/'
+  return /^\/trips\/[^/]+\/costs$/.test(p)
 }
 
 /** Inputs that only take a tap (a tick, a button) are not typing; every other input, select and textarea is. */
@@ -36,5 +45,6 @@ export function updateBlocker(m: UpdateMoment): UpdateBlocker | null {
   if (m.sheetOpen) return 'sheet'
   if (m.typing) return 'typing'
   if (isFormPath(m.path)) return 'form'
+  if (isDraftPath(m.path)) return 'draft'
   return null
 }

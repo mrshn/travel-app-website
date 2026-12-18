@@ -75,9 +75,11 @@ function addSample(seedId: string) {
 }
 
 // ---------- App version ----------
-// A new version waits until you choose: "Update now" here (or "Update" on the notice), or the next time the app is
-// fully closed and opened again. Nothing reloads the page without a tap.
+// A new version waits until you choose: "Update now" here (the update notice only points to this row), or the next
+// time the app is fully closed and opened again. Nothing reloads the page without a tap.
 const { $pwa } = useNuxtApp()
+const route = useRoute()
+const appVersion = ref<HTMLElement | null>(null)
 const online = useOnline()
 /** Hidden where service workers are unavailable (no offline app, so nothing to update). */
 const canUpdate = ref(false)
@@ -85,9 +87,21 @@ const checking = ref(false)
 const updating = ref(false)
 const updateReady = computed(() => !!$pwa?.needRefresh)
 const versionText = computed(() => updateReady.value ? 'A new version is ready' : !online.value ? 'You\'re offline' : 'Travels is up to date')
+/** Arriving from the update notice (#app-version): the row comes into view and takes focus. */
+async function showAppVersion() {
+  if (route.hash !== '#app-version') return
+  await nextTick()
+  const el = appVersion.value
+  if (!el) return
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+  el.focus({ preventScroll: true })
+}
 onMounted(() => {
   canUpdate.value = !!$pwa && 'serviceWorker' in navigator && !!navigator.serviceWorker
+  void showAppVersion()
 })
+watch(() => route.hash, () => void showAppVersion())
 
 async function checkForUpdate() {
   if (checking.value || !online.value) return
@@ -110,6 +124,15 @@ async function checkForUpdate() {
 
 function updateNow() {
   if (!$pwa || updating.value) return
+  // A deliberate tap on a page with no draft. Should a field here still hold focus (a name being typed), or a sheet be
+  // open, the reload waits for you to finish.
+  const el = document.activeElement as HTMLElement | null
+  const busy = (!!el && el !== document.body && isTypingField(el.tagName, el.getAttribute('type'), el.isContentEditable))
+    || !!document.querySelector('[aria-modal="true"]')
+  if (busy) {
+    toast('Finish what you are doing, then tap Update now', { tone: 'info' })
+    return
+  }
   updating.value = true
   // The waiting version takes over and the page reloads into it. If it does not within a while, the button comes back.
   void $pwa.updateServiceWorker(true)
@@ -206,7 +229,7 @@ useHead({ title: 'Settings · Travels' })
         Use it like an app
       </h2>
       <template v-if="canUpdate">
-        <div class="appver" :class="{ ready: updateReady }">
+        <div id="app-version" ref="appVersion" class="appver" :class="{ ready: updateReady }" tabindex="-1" role="group" aria-label="App version">
           <div class="appver-t">
             <span class="appver-k">App version</span>
             <span class="appver-v">
@@ -236,7 +259,9 @@ useHead({ title: 'Settings · Travels' })
 .nh { display: flex; align-items: center; gap: 8px; }
 .appver { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; padding: 12px 12px 12px 14px; border-radius: var(--r-md); background: var(--surface-2); min-width: 0; }
 .appver.ready { background: var(--ok-soft); }
-.appver-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 150px; }
+.appver { scroll-margin: calc(16px + var(--safe-t)) 0 96px; }
+.appver:focus { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+.appver-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
 .appver-k { font-size: 13px; color: var(--fg-2); }
 .appver-v { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 650; color: var(--fg); }
 .appver-v .i { flex: none; color: var(--fg-2); }
