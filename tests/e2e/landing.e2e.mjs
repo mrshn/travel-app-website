@@ -820,12 +820,16 @@ try {
     await ctxClose(d)
   }
 
+  // ---------- E1 to E5: honest first and last screens (slice 15) ----------
+  await honestScreenChecks()
+
   // ---------- U1 to U5: a new version waits for your tap (slice 03) ----------
   if (srv) await newVersionChecks()
 
   // ---------- copy ----------
   await check('no em dash in the files of this package; the page head reads "Travels: your trip, live" and keeps noindex', async () => {
-    const files = ['app/pages/index.vue', 'app/components/InstallCard.vue', 'app/components/InstallSheet.vue', 'app/components/LandingPage.vue', 'app/components/AccountCard.vue', 'app/pages/settings.vue', 'app/app.config.ts', 'nuxt.config.ts', 'tests/e2e/landing.e2e.mjs']
+    const files = ['app/pages/index.vue', 'app/components/InstallCard.vue', 'app/components/InstallSheet.vue', 'app/components/LandingPage.vue', 'app/components/AccountCard.vue', 'app/pages/settings.vue', 'app/app.config.ts', 'nuxt.config.ts', 'tests/e2e/landing.e2e.mjs',
+      'app/error.vue', 'app/spa-loading-template.html', 'app/pages/trips/[id].vue', 'app/pages/f/[token].vue']
     const bad = files.filter(f => readFileSync(join(ROOT, f), 'utf8').includes(EM_DASH))
     assert(!bad.length, `em dash in ${bad.join(', ')}`)
     const cfg = readFileSync(join(ROOT, 'nuxt.config.ts'), 'utf8')
@@ -1050,6 +1054,203 @@ async function newVersionChecks() {
     await ctx.close().catch(() => {})
     await two.close()
     builds.remove()
+  }
+}
+
+/** The page background of each theme (--bg in main.css). */
+const PAGE_BG = { light: 'rgb(242, 243, 240)', dark: 'rgb(17, 19, 21)' }
+
+/** A phone (signed in unless `signedOut`) with a theme chosen in Settings: travel:theme holds 'light' or 'dark'. */
+async function themed(theme, opts = {}) {
+  // The phone's own setting is the other one, so only the stored choice can explain the colours.
+  const d = await device({ ...opts, dark: theme !== 'dark' })
+  await d.ctx.addInitScript((t) => {
+    try {
+      localStorage.setItem('travel:theme', t)
+    }
+    catch { /* storage refused */ }
+  }, theme)
+  return d
+}
+
+/** The height of the element `loc` points at, in CSS px. */
+const heightOf = async loc => (await loc.boundingBox())?.height ?? 0
+
+/**
+ * E1 to E5 (docs/ux/decisions.md, slice 15): every first and last screen says where you are and offers one way forward,
+ * in the app's look and the theme you chose.
+ */
+async function honestScreenChecks() {
+  for (const theme of ['light', 'dark']) {
+    const d = await themed(theme)
+    await check(`E1 an unknown page (${theme}, chosen in Settings): "This page doesn't exist", one sentence and a 48 px "All trips" on the theme's page background; no path, status code or stack; All trips lands on Home`, async () => {
+      await open(d.page, 'no-such-page')
+      const main = d.page.locator('main.errpage')
+      await main.waitFor()
+      const heads = main.getByRole('heading')
+      assert(await heads.count() === 1 && flat(await heads.innerText()) === 'This page doesn\'t exist', `headings: ${await heads.allInnerTexts()}`)
+      const text = flat(await d.page.locator('body').innerText())
+      assert(text.includes('The link may be old or mistyped. Your trips are safe on this phone.'), `page: ${text}`)
+      assert(!text.includes('no-such-page') && !/\b404\b/.test(text) && !text.includes('Page not found'), `the path or the code shows: ${text}`)
+      const btn = main.getByRole('button', { name: 'All trips' })
+      assert(await btn.count() === 1 && await btn.isVisible(), 'no All trips')
+      assert(await heightOf(btn) >= 48, `All trips is ${await heightOf(btn)} px tall`)
+      const bg = await d.page.evaluate(() => [getComputedStyle(document.body).backgroundColor, document.documentElement.getAttribute('data-theme')])
+      assert(bg[0] === PAGE_BG[theme] && bg[1] === theme, `background ${bg[0]}, theme ${bg[1]}`)
+      assert(await noSideScroll(d.page), `sideways scroll: ${JSON.stringify(await sideScroll(d.page))}`)
+      await btn.click()
+      await d.page.locator('.tcard').first().waitFor()
+      assert(new URL(d.page.url()).pathname === HOME_PATH, `landed on ${d.page.url()}`)
+      assert(!(await d.page.locator('main.errpage').count()), 'the error page stays')
+      assert(!d.errors.length, d.errors.join(' / '))
+    })
+    await ctxClose(d)
+  }
+
+  {
+    const d = await device({})
+    await check('E2 any other error: "Something went wrong", "Your trips are safe on this phone." and a 48 px "Reload" that reloads the page; no message, code or stack', async () => {
+      await open(d.page)
+      await d.page.locator('.tcard').first().waitFor()
+      await d.page.evaluate(() => {
+        window.__sameLoad = true
+        const nuxt = document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$nuxt
+        nuxt.payload.error = { statusCode: 500, statusMessage: 'Internal oops', message: 'boom in a store', stack: 'Error: boom\n    at secretFn (app.js:1:1)' }
+      })
+      const main = d.page.locator('main.errpage')
+      await main.waitFor()
+      assert(flat(await main.getByRole('heading').innerText()) === 'Something went wrong', 'heading')
+      const text = flat(await main.innerText())
+      assert(text.includes('Your trips are safe on this phone.'), `page: ${text}`)
+      assert(!/boom|secretFn|oops|\b500\b/.test(text), `the error itself shows: ${text}`)
+      const btn = main.getByRole('button', { name: 'Reload' })
+      assert(await heightOf(btn) >= 48, `Reload is ${await heightOf(btn)} px tall`)
+      await Promise.all([d.page.waitForEvent('load'), btn.click()])
+      await ready(d.page)
+      assert(!(await d.page.evaluate(() => window.__sameLoad === true)), 'Reload did not load the page again')
+      await d.page.locator('.tcard').first().waitFor()
+    })
+    await ctxClose(d)
+  }
+
+  {
+    const d = await device({ signedOut: true })
+    await check('E3 a /j link that doesn\'t work: "This link doesn\'t work", its sentence and a 48 px "Open Travels" that goes to "/"; no install guidance', async () => {
+      await open(d.page, 'j/nope')
+      const msg = d.page.locator('.j-msg')
+      await d.page.getByRole('heading', { name: 'This link doesn\'t work' }).waitFor()
+      assert(flat(await msg.innerText()).includes('Ask the person who sent it for a new one.'), 'no sentence')
+      const btn = msg.getByRole('link', { name: 'Open Travels' })
+      assert(await heightOf(btn) >= 48, `Open Travels is ${await heightOf(btn)} px tall`)
+      assert(!(await d.page.getByText('Add to Home Screen').count()) && !(await d.page.locator('.install').count()), 'install guidance on a join page')
+      await btn.click()
+      await until('Home', async () => new URL(d.page.url()).pathname === HOME_PATH && onLanding(d.page))
+    })
+    await check('E3 ... and a /f link that doesn\'t work has the same way out', async () => {
+      await open(d.page, 'f/nope')
+      await until('"This link doesn\'t work"', async () => flat(await d.page.locator('.who').innerText()).includes('This link doesn’t work'))
+      const btn = d.page.locator('.who').getByRole('link', { name: 'Open Travels' })
+      assert(await heightOf(btn) >= 48, `Open Travels is ${await heightOf(btn)} px tall`)
+      await btn.click()
+      await until('Home', async () => new URL(d.page.url()).pathname === HOME_PATH && onLanding(d.page))
+      assert(!d.errors.length, d.errors.join(' / '))
+    })
+    await ctxClose(d)
+  }
+  {
+    const d = await device({})
+    await check('E3 ... signed in, Open Travels lands on Home with the trips', async () => {
+      await open(d.page, 'j/nope')
+      await d.page.locator('.j-msg').getByRole('link', { name: 'Open Travels' }).click()
+      await d.page.locator('.tcard').first().waitFor()
+      assert(new URL(d.page.url()).pathname === HOME_PATH, `landed on ${d.page.url()}`)
+    })
+    await ctxClose(d)
+  }
+
+  for (const theme of ['dark', 'light']) {
+    const d = await themed(theme)
+    await check(`E4 with the app's scripts held back, the loading screen shows the app's mark on the ${theme} page background (${theme} chosen in Settings, the phone set to the other), then goes when the app starts`, async () => {
+      const held = []
+      await d.page.route('**/_nuxt/**', (r) => {
+        if (r.request().resourceType() === 'script') held.push(r)
+        else return r.continue()
+      })
+      await d.page.goto(`${BASE}trips/${TRIP}/now`, { waitUntil: 'commit' })
+      const loader = d.page.locator('#travels-loading')
+      await loader.waitFor({ state: 'attached' })
+      const look = await d.page.evaluate(() => ({
+        theme: document.documentElement.getAttribute('data-theme'),
+        bg: getComputedStyle(document.getElementById('travels-loading')).backgroundColor,
+        html: getComputedStyle(document.documentElement).backgroundColor,
+        fixed: getComputedStyle(document.getElementById('travels-loading')).position,
+        mark: !!document.querySelector('#travels-loading svg rect'),
+      }))
+      assert(look.theme === theme && look.bg === PAGE_BG[theme] && look.html === PAGE_BG[theme], JSON.stringify(look))
+      assert(look.fixed === 'fixed' && look.mark, JSON.stringify(look))
+      // The mark comes in after 400 ms, so a fast start is only a calm page in the right colour.
+      await until('the mark', () => d.page.evaluate(() => getComputedStyle(document.querySelector('#travels-loading svg')).opacity === '1'), 3000)
+      assert(!(await d.page.locator('#__nuxt').evaluate(el => el.children.length)), 'the app started while its scripts were held')
+      await d.page.unroute('**/_nuxt/**')
+      for (const r of held) await r.continue().catch(() => {})
+      await ready(d.page)
+      await until('the loading screen gone', async () => !(await d.page.locator('#__nuxt-loader, #travels-loading').count()))
+      const bg = await d.page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      assert(bg === PAGE_BG[theme], `the app's background ${bg}`)
+      assert(!d.errors.length, d.errors.join(' / '))
+    })
+    await ctxClose(d)
+  }
+
+  {
+    const d = await device({})
+    await d.ctx.addInitScript(() => {
+      new MutationObserver(() => {
+        const el = document.querySelector('main.missing')
+        if (el && !window.__missingFirst) {
+          window.__missingFirst = { heading: el.querySelector('h1')?.textContent?.trim(), button: el.querySelector('a.btn')?.textContent?.trim() ?? null }
+        }
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await check('E5 a trip that isn\'t on the device, with nothing loading: "Trip not found" at once, its sentence and a 48 px "All trips" that lands on Home', async () => {
+      await open(d.page, 'trips/no-such-trip/now')
+      const main = d.page.locator('main.missing')
+      await main.waitFor()
+      const first = await d.page.evaluate(() => window.__missingFirst)
+      assert(first?.heading === 'Trip not found' && first.button === 'All trips', `first frame: ${JSON.stringify(first)}`)
+      assert(flat(await main.innerText()).includes('It may have been deleted on this device.'), 'no sentence')
+      const btn = main.getByRole('link', { name: 'All trips' })
+      assert(await heightOf(btn) >= 48, `All trips is ${await heightOf(btn)} px tall`)
+      await btn.click()
+      await d.page.locator('.tcard').first().waitFor()
+      assert(new URL(d.page.url()).pathname === HOME_PATH, `landed on ${d.page.url()}`)
+    })
+    await ctxClose(d)
+  }
+  {
+    const d = await device({})
+    await d.ctx.addInitScript(() => {
+      try {
+        localStorage.setItem('travel:cloud:on', 'true')
+      }
+      catch { /* storage refused */ }
+      new MutationObserver(() => {
+        const el = document.querySelector('main.missing')
+        if (el && !window.__missingFirst) {
+          window.__missingFirst = { heading: el.querySelector('h1')?.textContent?.trim(), button: el.querySelector('a.btn')?.textContent?.trim() ?? null }
+        }
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await check('E5 ... while the account is still starting: "Getting your trip" with "All trips" from the first frame, then "Trip not found" (10 s at most)', async () => {
+      await open(d.page, 'trips/no-such-trip/now')
+      const main = d.page.locator('main.missing')
+      await main.waitFor()
+      const first = await d.page.evaluate(() => window.__missingFirst)
+      assert(first?.heading === 'Getting your trip' && first.button === 'All trips', `first frame: ${JSON.stringify(first)}`)
+      await until('"Trip not found"', async () => flat(await main.getByRole('heading').innerText()) === 'Trip not found', 12000)
+      assert(await heightOf(main.getByRole('link', { name: 'All trips' })) >= 48, 'All trips under 48 px')
+    })
+    await ctxClose(d)
   }
 }
 

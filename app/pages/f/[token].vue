@@ -133,6 +133,9 @@ useHead({ title: 'Add a friend · Travels' })
         <button v-if="phase !== 'missing'" class="btn primary" type="button" @click="read">
           <AppIcon name="refresh" size="sm" />Try again
         </button>
+        <NuxtLink v-else to="/" class="btn primary f-home">
+          Open Travels
+        </NuxtLink>
       </template>
 
       <template v-else>
@@ -158,6 +161,9 @@ useHead({ title: 'Add a friend · Travels' })
             <p class="note warn" role="status">
               This link was reset. Ask for a new one.
             </p>
+            <NuxtLink to="/" class="btn primary f-home">
+              Open Travels
+            </NuxtLink>
           </template>
 
           <template v-else-if="phase === 'sign-in'">
@@ -218,6 +224,8 @@ useHead({ title: 'Add a friend · Travels' })
 .note { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px; border-radius: var(--r-md); font-weight: 650; }
 .note.ok { background: var(--ok-soft); color: var(--ok); }
 .note.warn { background: var(--warn-soft); color: var(--warn); }
+/* The way out of a link that doesn't work: 48 px, under the thumb. */
+.f-home { align-self: center; width: 100%; max-width: 400px; min-height: 48px; margin-top: 10px; font-size: 16px; border-radius: 14px; }
 .msg { padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-weight: 600; font-size: 14px; }
 .msg:empty { display: none; }
 .skel { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; padding: 6px 0; }

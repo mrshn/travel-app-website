@@ -61,7 +61,8 @@ const live = computed(() => v.moment.value?.phase === 'during')
 const pending = computed(() => (trip.value && !trip.value.group ? v.trips.updateFor(trip.value.id) : undefined))
 // A group trip's votes, who's in and statuses stay live while any of its screens is open. (Not useTripGroup(): this
 // component provides the trip view, so it can't inject it.)
-useGroups().useLive(computed(() => trip.value?.group?.id ?? null))
+const groups = useGroups()
+groups.useLive(computed(() => trip.value?.group?.id ?? null))
 function takeUpdate() {
   if (trip.value && v.trips.applyUpdate(trip.value.id)) toast('Plan updated. Your ticks, notes and own stops are kept.', { tone: 'ok' })
 }
@@ -89,6 +90,31 @@ watch(() => online.value && cloud.signedIn.value && cloud.pending.value > 0, (wa
 }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(waitTimer))
 const notSynced = computed(() => online.value && cloud.signedIn.value && (waitedLong.value || cloud.status.value === 'error'))
+
+// ---------- a trip that isn't here (yet) ----------
+// Read only, as above. A trip may still be on its way: the account is starting or syncing, or it's a group trip whose
+// plan hasn't reached this phone. Then "Getting your trip" shows, with All trips from the first frame, until it comes,
+// nothing is loading any more, or 10 s have passed. Once "Trip not found" shows it stays: no flicker back.
+const ARRIVE_PATIENCE_MS = 10_000
+const tripId = computed(() => String(route.params.id ?? ''))
+const arriving = computed(() =>
+  cloud.status.value === 'starting' || cloud.status.value === 'signing-in' || cloud.status.value === 'syncing'
+  || groups.pointers.value.some(p => p.localId === tripId.value),
+)
+const gaveUp = ref(false)
+let arriveTimer: ReturnType<typeof setTimeout> | undefined
+watch(tripId, () => {
+  clearTimeout(arriveTimer)
+  gaveUp.value = !arriving.value
+  arriveTimer = setTimeout(() => {
+    gaveUp.value = true
+  }, ARRIVE_PATIENCE_MS)
+}, { immediate: true })
+watch(arriving, (a) => {
+  if (!a) gaveUp.value = true
+})
+onBeforeUnmount(() => clearTimeout(arriveTimer))
+const getting = computed(() => !trip.value && !gaveUp.value)
 
 /** The explanation a chip shows when tapped: one at a time, so a second tap doesn't stack another. */
 let explained = 0
@@ -228,18 +254,20 @@ useHead({ title: computed(() => (trip.value ? `${trip.value.title} · Travels` :
     <PlansChangedSheet />
     <GameHost />
   </div>
-  <div v-else class="page">
-    <div class="empty">
-      <AppIcon name="map" />
-      <h3>Trip not found</h3>
-      <p>It may have been deleted on this device.</p>
-      <p style="margin-top: 14px">
-        <NuxtLink to="/" class="btn primary">
-          All trips
-        </NuxtLink>
+  <main v-else class="page missing">
+    <div class="miss-in" role="status" :aria-busy="getting ? 'true' : undefined">
+      <span class="miss-ic" :class="{ getting }" aria-hidden="true"><AppIcon name="map" /></span>
+      <h1 class="miss-h">
+        {{ getting ? 'Getting your trip' : 'Trip not found' }}
+      </h1>
+      <p class="miss-p">
+        {{ getting ? 'It\'s still on its way to this phone.' : 'It may have been deleted on this device.' }}
       </p>
+      <NuxtLink to="/" class="btn primary miss-btn">
+        All trips
+      </NuxtLink>
     </div>
-  </div>
+  </main>
 </template>
 
 <style scoped>
@@ -293,6 +321,21 @@ useHead({ title: computed(() => (trip.value ? `${trip.value.title} · Travels` :
 /* Press feedback on touch-down: the pill behind the icon, no scale. */
 .tb:active:not([aria-current="page"]) .ic { background: var(--surface-2); }
 .dotlive { position: absolute; top: 3px; right: 14px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); border: 2px solid var(--surface); }
+
+/* A trip that isn't here: centred between the notch and the home indicator (no tab bar on this screen). The two
+   states share one layout, so the switch moves nothing. */
+.missing { min-height: 100dvh; display: grid; place-items: center; padding: calc(24px + var(--safe-t)) 20px calc(24px + var(--safe-b)); }
+.miss-in { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; max-width: 360px; text-align: center; }
+.miss-ic { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 6px; border-radius: 20px; background: var(--surface-2); color: var(--fg-2); }
+.miss-ic .i { width: 28px; height: 28px; }
+.miss-ic.getting { animation: miss-breathe 1.6s ease-in-out infinite; }
+@keyframes miss-breathe { 50% { opacity: .55; } }
+.miss-h { font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.miss-p { font-size: 16px; line-height: 1.5; color: var(--fg-2); max-width: 30ch; min-height: 3em; }
+.miss-btn { width: 100%; max-width: 320px; min-height: 48px; margin-top: 12px; font-size: 16px; border-radius: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  .miss-ic.getting { animation: none; }
+}
 
 /* Narrow phones: the offline and sync chips keep their icon, and say their word to screen readers only. */
 @media (max-width: 360px) {
