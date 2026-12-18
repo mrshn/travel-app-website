@@ -836,6 +836,27 @@ try {
     await ctx.close()
   }
   {
+    // Sat 08:05 on 320 px: the sunset is ten hours away, so the clock line reads as before; and under 360 px a
+    // heads-up is cut only past three lines, so the Colosseum's shows in full, bag size included.
+    const { ctx, page, errors } = await scenario({ at: '2026-10-10T08:05', width: 320 })
+    await check('UX05 at Sat 08:05 on 320 px the clock line has no sunset ("08:05 in Rome")', async () => {
+      const line = flat(await page.locator('.clockrow').innerText())
+      assert(line === '08:05 in Rome', `clock line "${line}"`)
+    })
+    await check('UX05 at Sat 08:05 on 320 px the Colosseum heads-up shows in full, with no More', async () => {
+      const alerts = page.locator('.alerts')
+      await alerts.waitFor()
+      const text = alerts.locator('.al-t').first()
+      await until('the heads-up measured', async () => (await text.evaluate(el => el.scrollHeight <= el.clientHeight + 1)) || '', 3000)
+      await sleep(200)
+      assert(flat(await text.innerText()) === 'Colosseum: passport must match the ticket; bag max 30×40×15 cm, no cloakroom.', flat(await text.innerText()))
+      assert(await text.evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'the heads-up is cut')
+      assert(!(await alerts.getByRole('button', { name: 'More', exact: true }).count()), 'More shows for a heads-up that fits')
+      await noPageErrors(errors)
+    })
+    await ctx.close()
+  }
+  {
     // Thu 23:40: two heads-ups at once. The first shows, cut at two lines with More; the other folds away.
     const { ctx, page, errors } = await scenario({ at: '2026-10-08T23:40' })
     await check('UX05 two heads-ups: the first is cut at two lines and More opens it in place; "1 more heads-up" shows the other', async () => {
