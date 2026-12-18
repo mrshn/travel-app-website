@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { Claim, CostCat } from '#shared/types/trip'
 import { claimSort } from '#shared/utils/claims'
-import { costCatForKind, costHints, costLoggedFor, costOfferFor, type CostEntry } from '#shared/utils/costs'
+import { costHints, costLoggedFor, costOfferFor, type CostEntry } from '#shared/utils/costs'
 import { findStop, resolveStop, type ResolvedStop } from '#shared/utils/plan'
-import { costPadNoDay, type CostPadLink } from './CostPad.vue'
+import { costPadNoDay, costPadSuggest, type CostPadLink } from './CostPad.vue'
 
 /**
  * The cost sheet (spec 4.2), mounted once by the trip shell with no props and driven by the URL through
@@ -54,9 +54,11 @@ const target = computed<{ link: CostPadLink, picks: number[], prefill?: number }
     const s = stopById(tg.id)
     if (!s) return null
     const offer = costOfferFor(s, costs)
+    const picks = costHints(s.cost).options
     return {
-      link: { kind: 'for', title: s.title, stopId: s.id, dayId: s.dayId, cat: costCatForKind(s.kind) },
-      picks: costHints(s.cost).options,
+      // The ring only where it is likely right: a sight, food or night stop, or one with a planned price.
+      link: { kind: 'for', title: s.title, stopId: s.id, dayId: s.dayId, cat: costPadSuggest(s.kind, picks.length > 0) },
+      picks,
       prefill: (offer?.exact ?? 0) > 0 ? offer!.exact : undefined,
     }
   }
@@ -65,7 +67,10 @@ const target = computed<{ link: CostPadLink, picks: number[], prefill?: number }
   const s = planStopFor(b.id)
   const hints = costHints(b.cost)
   const logged = costs.entries.some(e => e.bookingId === b.id) || (!!s && costLoggedFor(s, costs))
-  const cat: CostCat = s ? costCatForKind(s.kind) : 'sights'
+  // A booking with a price (or the stop that uses it) is likely what you are paying for; one with neither and
+  // no plan stop gets no ring.
+  const planned = hints.options.length > 0 || (!!s && costHints(s.cost).options.length > 0)
+  const cat: CostCat | undefined = s ? costPadSuggest(s.kind, planned) : planned ? 'sights' : undefined
   return {
     // Linked to the plan stop that uses the booking too, so it shows under that stop's costs.
     link: { kind: 'for', title: b.title, bookingId: b.id, stopId: s?.id, dayId: s?.dayId, cat },

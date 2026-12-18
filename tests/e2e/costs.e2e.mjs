@@ -375,9 +375,19 @@ await test('C2 on /costs, 3 . 5 0 then Food adds €3.50 as Food for Friday; it 
     const barTop = await page.evaluate(() => document.querySelector('nav.tabbar')?.getBoundingClientRect().top ?? window.innerHeight)
     const lowest = Math.max(...await pad.locator('.key, .cat').evaluateAll(els => els.map(e => e.getBoundingClientRect().bottom)))
     assert(lowest <= barTop, `the pad ends at ${lowest}, the tab bar starts at ${barTop}`)
+    // Before any digit: the plain hint and tiles with no border.
+    assert(flat(await pad.locator('.line').innerText()) === 'Type the amount, then tap what it was for.', `hint: ${flat(await pad.locator('.line').innerText())}`)
+    const tileTops = async () => await pad.locator('.cat').evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().top)))
+    const borderOf = () => catButton(pad, 'Food').evaluate(el => getComputedStyle(el).borderTopColor)
+    const tops = await tileTops()
+    const plainBorder = await borderOf()
     await keys(pad, '3.50')
     assert(await amountOf(pad) === '€3.50', `amount ${await amountOf(pad)}`)
     assert(await catButton(pad, 'Food').getAttribute('aria-label') === 'Save €3.50 as Food', `name: ${await catButton(pad, 'Food').getAttribute('aria-label')}`)
+    // With an amount the pad says what a tap does, the tiles look ready, and nothing moves.
+    assert(flat(await pad.locator('.line').innerText()) === 'Tap what it was for to save €3.50', `armed hint: ${flat(await pad.locator('.line').innerText())}`)
+    assert(await borderOf() !== plainBorder, 'the tiles did not take the armed look')
+    assert(JSON.stringify(await tileTops()) === JSON.stringify(tops), `the tiles moved: ${tops} to ${await tileTops()}`)
     await catButton(pad, 'Food').click()
     const t = await toastWith(page, 'Added €3.50 · Food')
     assert(await t.getByRole('button', { name: 'Undo' }).count() === 1, 'no Undo')
@@ -554,6 +564,10 @@ await test('C8 the stop sheet shows Costs here in its first screen; Add a cost p
     assert(await amountOf(sh) === '€18', `amount ${await amountOf(sh)}`)
     assert(said.includes('≈ ₺1,004'), 'no live lira line')
     assert(await catButton(sh, 'Sights').evaluate(el => el.classList.contains('ring') && !el.hasAttribute('aria-pressed')), 'no ring on Sights')
+    // The ring is said aloud too; the other tiles keep their plain names.
+    assert(await catButton(sh, 'Sights').getAttribute('aria-label') === 'Save €18.00 as Sights, suggested', `name: ${await catButton(sh, 'Sights').getAttribute('aria-label')}`)
+    assert(await catButton(sh, 'Food').getAttribute('aria-label') === 'Save €18.00 as Food', `name: ${await catButton(sh, 'Food').getAttribute('aria-label')}`)
+    assert(flat(await sh.locator('.line').innerText()) === 'Tap what it was for to save €18.00', `hint: ${flat(await sh.locator('.line').innerText())}`)
     const url = new URL(page.url())
     assert(url.searchParams.get('cost') === 'new' && url.searchParams.get('for') === `stop:${CASTEL}` && url.searchParams.get('cday') === 'fri' && url.searchParams.get('stop') === CASTEL, `url ${url.search}`)
     await shot(page, 'cost-sheet-add-castel-390')
@@ -572,6 +586,30 @@ await test('C8 the stop sheet shows Costs here in its first screen; Add a cost p
   }
 })
 
+
+await test('C8 a cost added from a walk\'s sheet keeps its "For:" link but rings no tile; the unlink × is drawn 44 px', async () => {
+  const walk = 'ponte-sant-angelo-via-dei-coronari-piazza-navona'
+  const ph = await open(`now?cost=new&for=stop:${walk}`)
+  try {
+    const { page } = ph
+    const sh = await sheetOpen(page, 'Add a cost')
+    assert((await textOf(sh)).includes('For: Ponte Sant\'Angelo'), `sheet: ${(await textOf(sh)).slice(0, 120)}`)
+    assert(await sh.locator('button.cat.ring').count() === 0, 'a tile is ringed for a walk')
+    const x = sh.getByRole('button', { name: /^Don't link this cost to Ponte/ })
+    const box = await x.boundingBox()
+    assert(box && box.width >= 44 && box.height >= 44, `the × is drawn ${JSON.stringify(box)}`)
+    await keys(sh, '4')
+    assert(await catButton(sh, 'Food').getAttribute('aria-label') === 'Save €4.00 as Food', `name: ${await catButton(sh, 'Food').getAttribute('aria-label')}`)
+    await catButton(sh, 'Food').click()
+    await sh.waitFor({ state: 'detached' })
+    // The link is still the user's choice: the cost is saved against the walk, as before.
+    const r = await until(async () => (await liveRecords(page)).find(e => e.stopId === walk && e.amount === 4), 'no record')
+    assert(r.stopId === walk && r.cat === 'food' && r.dayId === 'fri', JSON.stringify(r))
+  }
+  finally {
+    await done(ph)
+  }
+})
 await test('C11 switching the Colosseum day and deleting an added stop keep Everything, and orphaned rows keep their titles', async () => {
   const at = '2026-10-09T10:00:00.000Z'
   const progress = JSON.parse(JSON.stringify(seed))
