@@ -299,6 +299,11 @@ const dirStop = computed(() => {
   if (t?.place) return t
   return focus.value?.place ? focus.value : undefined
 })
+/**
+ * Directions says where it goes: "To Pantheon" when it leads to a stop other than the one the title names, else
+ * "Directions". The accessible name ("Directions to Pantheon") holds the visible words (WCAG 2.5.3).
+ */
+const dirLabel = computed(() => (dirStop.value && dirStop.value !== focus.value ? `To ${dirStop.value.title}` : 'Directions'))
 const dirEst = computed(() => {
   const g = guide.value
   if (!g || !dirStop.value) return undefined
@@ -529,7 +534,7 @@ const s = v.summary
                   <AppIcon name="check" />Done
                 </button>
                 <a v-if="dirStop?.place" class="btn lg" :class="guide.mode === 'at' ? '' : 'primary'" :href="directionsTo(dirStop)" target="_blank" rel="noopener" :aria-label="`Directions to ${dirStop.title}`">
-                  <AppIcon name="navigate" />Directions
+                  <AppIcon name="navigate" /><span class="dir-l">{{ dirLabel }}</span>
                 </a>
                 <button v-else-if="whereToMeet && target" class="btn lg" :class="guide.mode === 'at' ? '' : 'primary'" type="button" @click="sheet.open(target.id)">
                   <AppIcon name="pin" />Where to meet
@@ -978,6 +983,8 @@ const s = v.summary
 .acts { display: flex; gap: 8px; }
 .acts > .btn { flex: 1 1 0; min-width: 0; }
 .acts .btn.lg { min-height: 48px; padding: 0 12px; }
+/* "To Pantheon": one line, cut with an ellipsis when the stop's name does not fit the half-width button. */
+.dir-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
 .acts-2 { margin-top: -2px; }
 .acts-2 .btn { min-height: 44px; padding: 0 10px; gap: 6px; }
 @media (max-width: 359px) {
