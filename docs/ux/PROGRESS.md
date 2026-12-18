@@ -21,7 +21,7 @@ public log: what is done, what comes next, and where to pick it up again. Decisi
 
 ## Current position
 
-Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03, 10, 05, 13. In progress: 06, 09.
+Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03, 10, 05 (and its polish), 13, 06. In progress: 09, and rank 15 (honest first and last screens).
 
 ## Phases
 
@@ -62,3 +62,4 @@ Each slice is one `--no-ff` merge on `main`: `git revert -m 1 <merge>` undoes it
 | 10 | Install guidance on iPhone, and the installed app opens where you are | `ux/10-install-launch` | Merged after 3 of 3 judges; 13 new landing checks, including the installed launch staying on Home while Sign in again shows |
 | 05 | Now fits above the tab bar, and Plans changed is in reach | `ux/05-now-fits` | Merged after 3 of 3 judges; Plans changed, the Next card and Take me home checked above the tab bar with iPhone insets; Running late's apply button pinned. A polish pass on what all three judges noticed at 320 px (a heads-up cut before its practical part; a sunset ten hours ahead on the morning clock line) was judged 3 of 3 and merged second |
 | 13 | Offline and sync said in words that stay true | `ux/13-offline-words` | Merged after 3 of 3 judges; no number in any sync or offline copy; useCloud only read |
+| 06 | During the trip, what you have done and booked is one glance away | `ux/06-bookings-more` | Merged after 3 of 3 judges; before the trip both screens are unchanged; unticking a done item offers Undo |

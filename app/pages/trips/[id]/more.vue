@@ -2,7 +2,10 @@
 import { directionsUrl } from '#shared/utils/geo'
 import { fmtDate } from '#shared/utils/time'
 
-/** The More hub (spec 4.6): your trip at a glance, then everything else in three groups. */
+/**
+ * The More hub (spec 4.6): your trip at a glance, then everything else in groups. Once the trip has started, the
+ * progress card is one row and "On the trip" (Bookings, Map, Packing) comes first, so Bookings is in the first screen.
+ */
 const v = useTripView()
 const trip = v.trip
 const s = v.summary
@@ -14,6 +17,7 @@ const noteCount = computed(() => notesStore.notes.value.filter(n => n.trip === v
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const pct = computed(() => Math.round((s.value?.pct ?? 0) * 100))
+const live = computed(() => !!v.moment.value && v.moment.value.phase !== 'before')
 const gameLine = computed(() => {
   const g = game.value
   return g ? `${g.rank.name} · ${plural(g.stamps, 'stamp', 'stamps')} · ${plural(g.earned, 'badge', 'badges')}` : ''
@@ -31,23 +35,14 @@ const groups = computed<Group[]>(() => {
   const t = trip.value
   if (!t) return []
   const sum = s.value
-  const ready: Group = {
-    key: 'ready',
-    title: 'Get ready',
-    rows: [
-      { to: 'bookings', icon: 'ticket', title: 'Bookings', sub: sum ? `${sum.bookings.total - sum.bookings.done} to do · ${sum.bookings.done} done` : '', tone: 'var(--c-sight)' },
-      { to: 'packing', icon: 'bag', title: 'Packing', sub: sum ? `${sum.packing.done} of ${sum.packing.total} packed` : '', tone: 'var(--gold)' },
-    ],
-  }
-  const way: Group = {
-    key: 'way',
-    title: 'Find your way',
-    rows: [
-      { to: 'map', icon: 'map', title: 'Map', sub: 'Days, places and the metro', tone: 'var(--c-move)' },
-      { to: 'guide', icon: 'info', title: 'Guide', sub: `${t.info?.length ?? 0} sections: money, phone, safety…`, tone: 'var(--c-night)' },
-      { to: 'notes', icon: 'book', title: 'Notes & chats', sub: noteCount.value ? `${noteCount.value} saved from chats` : 'Research and chats saved from Claude', tone: 'var(--accent)' },
-    ],
-  }
+  const left = sum ? sum.bookings.total - sum.bookings.done : 0
+  const bookings: Row = { to: 'bookings', icon: 'ticket', title: 'Bookings', sub: sum ? `${left} to do · ${sum.bookings.done} done` : '', tone: 'var(--c-sight)' }
+  const packing: Row = { to: 'packing', icon: 'bag', title: 'Packing', sub: sum ? `${sum.packing.done} of ${sum.packing.total} packed` : '', tone: 'var(--gold)' }
+  const map: Row = { to: 'map', icon: 'map', title: 'Map', sub: 'Days, places and the metro', tone: 'var(--c-move)' }
+  const guide: Row = { to: 'guide', icon: 'info', title: 'Guide', sub: `${t.info?.length ?? 0} sections: money, phone, safety…`, tone: 'var(--c-night)' }
+  const notes: Row = { to: 'notes', icon: 'book', title: 'Notes & chats', sub: noteCount.value ? `${noteCount.value} saved from chats` : 'Research and chats saved from Claude', tone: 'var(--accent)' }
+  const ready: Group = { key: 'ready', title: 'Get ready', rows: [bookings, packing] }
+  const way: Group = { key: 'way', title: 'Find your way', rows: [map, guide, notes] }
   // Together (docs/design/2026-10-14-together.md, T14): the group, sharing, meeting people.
   const people = tg.members.value.length
   const unread = tg.unread.value
@@ -87,8 +82,14 @@ const groups = computed<Group[]>(() => {
       { to: 'settings', icon: 'sliders', title: 'Trip settings', sub: 'Dates, home base, backup, reset', tone: 'var(--fg-2)' },
     ],
   }
-  // On the trip and after it, finding your way matters more than getting ready.
-  return v.moment.value && v.moment.value.phase !== 'before' ? [together, way, ready, change, help] : [together, ready, way, change, help]
+  if (!live.value) return [together, ready, way, change, help]
+  // On the trip and after it: what you booked, the map and your bag first (done before to do), then finding your way.
+  const onTrip: Group = {
+    key: 'trip',
+    title: 'On the trip',
+    rows: [{ ...bookings, sub: sum ? `${sum.bookings.done} done · ${left} to do` : '' }, map, packing],
+  }
+  return [onTrip, { ...way, rows: [guide, notes] }, together, change, help]
 })
 </script>
 
@@ -98,7 +99,35 @@ const groups = computed<Group[]>(() => {
       More
     </h1>
 
-    <section v-if="s" class="card pad you" aria-label="Your trip">
+    <section v-if="s && live" class="card you you-live" aria-label="Your trip">
+      <NuxtLink :to="`/trips/${trip.id}/progress`" class="row-item prow">
+        <ProgressRing
+          :size="40"
+          :stroke="5"
+          :total="s.all.total"
+          :segments="[
+            { value: s.all.done, color: 'var(--ok)', label: 'Done' },
+            { value: s.all.skipped, color: 'var(--closed)', label: 'Skipped' },
+            { value: s.all.missed, color: 'var(--warn)', label: 'Not marked' },
+          ]"
+          :label="`${pct}% of stops done`"
+        />
+        <span class="grow tx">
+          <span class="sr-only">Progress &amp; journal: </span>
+          <b>{{ s.all.done }} of {{ s.all.total }} stops done</b>
+          <span v-if="gameLine" class="small muted sub">{{ gameLine }}</span>
+        </span>
+        <AppIcon name="chevr" class="chev" />
+      </NuxtLink>
+      <NuxtLink v-if="strip.length" :to="`/trips/${trip.id}/badges`" class="strip">
+        <span class="seals" aria-hidden="true">
+          <BadgeSeal v-for="b in strip" :key="b.id" :badge="b" :size="32" />
+        </span>
+        <span class="all">All badges<AppIcon name="chevr" size="sm" /></span>
+      </NuxtLink>
+    </section>
+
+    <section v-else-if="s" class="card pad you" aria-label="Your trip">
       <div class="you-top">
         <ProgressRing
           :size="72"
@@ -186,6 +215,14 @@ const groups = computed<Group[]>(() => {
 .seals { display: flex; gap: 4px; }
 .all { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; min-height: 32px; font-weight: 650; font-size: 14px; }
 .strip:hover .all { text-decoration: underline; text-underline-offset: 2px; }
+/* During the trip: one 56 px row to Progress, then the seals, so Bookings fits in the first screen. */
+.you-live { gap: 0; overflow: hidden; }
+.prow { min-height: 56px; padding: 8px 14px; }
+.prow:focus-visible { outline-offset: -3px; }
+/* The rank line wraps rather than cut "2 badges" off at 320 px. */
+.prow .sub { white-space: normal; }
+.you-live .strip { margin: 0 14px; padding: 6px 0; min-height: 52px; }
+.strip:focus-visible { outline-offset: 2px; }
 .grp { margin-top: 20px; }
 .gh { font-family: var(--font-display); font-size: 12px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--gold-ink); margin: 0 4px 8px; }
 .rows { overflow: hidden; }

@@ -352,7 +352,8 @@ try {
   })
 
   // N4 and G8: the More hub.
-  await run('N4 /more groups Together, Find your way, Get ready, If plans change and Help and settings, with no Places row', async () => {
+  // During the trip (slice 06, a deliberate change to spec 4.6's order): On the trip (Bookings, Map, Packing) leads.
+  await run('N4 /more during the trip groups On the trip, Find your way, Together, If plans change and Help and settings, with no Places row', async () => {
     const { ctx, page } = await device(browser)
     await open(page, 'more')
     const groups = await page.locator('.grp').evaluateAll(els => els.map(g => ({
@@ -361,33 +362,49 @@ try {
       heights: [...g.querySelectorAll('a.mrow')].map(a => a.getBoundingClientRect().height),
     })))
     const want = {
+      'On the trip': ['Bookings', 'Map', 'Packing'],
+      'Find your way': ['Guide', 'Notes & chats'],
       'Together': ['Plan with friends', 'Share this plan', 'Meet people'],
-      'Get ready': ['Bookings', 'Packing'],
-      'Find your way': ['Map', 'Guide', 'Notes & chats'],
       'If plans change': ['Plans changed', 'Claims'],
       'Help and settings': ['SOS', 'Trip settings'],
     }
     assert(groups.length === 5, `groups: ${groups.map(g => g.title)}`)
     for (const g of groups) assert(JSON.stringify(g.rows) === JSON.stringify(want[g.title]), `${g.title}: ${g.rows}`)
-    // During the trip: Together, then Find your way before Get ready.
-    assert(JSON.stringify(groups.map(g => g.title)) === JSON.stringify(['Together', 'Find your way', 'Get ready', 'If plans change', 'Help and settings']), `order: ${groups.map(g => g.title)}`)
+    assert(JSON.stringify(groups.map(g => g.title)) === JSON.stringify(['On the trip', 'Find your way', 'Together', 'If plans change', 'Help and settings']), `order: ${groups.map(g => g.title)}`)
     assert(groups.every(g => g.heights.every(h => h >= 56)), `row heights: ${groups.map(g => g.heights)}`)
     assert(!(await page.locator('a.mrow', { hasText: /^\s*Places\b/ }).count()), 'a Places row is there')
     const map = page.locator('a.mrow', { hasText: 'Map' })
     assert((await map.textContent()).includes('Days, places and the metro'), 'the Map row\'s line is wrong')
     assert(await map.getAttribute('href') === tripPath('map'), `Map links to ${await map.getAttribute('href')}`)
     const body = await page.locator('.page').textContent()
-    for (const s of ['16 to do · 4 done', '12 of 17 packed', 'Emergency numbers & what to do', 'Dates, home base, backup, reset', 'This trip', 'All trips']) {
+    // Done first during the trip: what you have is what you look up.
+    for (const s of ['4 done · 16 to do', '12 of 17 packed', 'Emergency numbers & what to do', 'Dates, home base, backup, reset', 'This trip', 'All trips']) {
       assert(body.includes(s), `missing "${s}"`)
     }
     await ctx.close()
   })
 
-  await run('N4 before the trip, Get ready comes right after Together', async () => {
+  await run('N4 during the trip, the Bookings row is fully above the tab bar without scrolling (390 and 320 px, light and dark)', async () => {
+    for (const [width, dark] of [[390, false], [320, false], [390, true], [320, true]]) {
+      const { ctx, page } = await device(browser, { width, dark })
+      await open(page, 'more')
+      const box = await page.locator('.grp a.mrow', { hasText: 'Bookings' }).boundingBox()
+      const bar = await page.locator('nav.tabbar').boundingBox()
+      assert(box && bar && box.y + box.height <= bar.y, `${width} px${dark ? ' dark' : ''}: Bookings ends at ${box && box.y + box.height}, the tab bar starts at ${bar?.y}`)
+      assert(await noSideScroll(page), `${width} px: sideways scroll ${JSON.stringify(await sideScroll(page))}`)
+      await ctx.close()
+    }
+  })
+
+  await run('N4 before the trip, Together, Get ready and Find your way as before, with the full progress card', async () => {
     const { ctx, page } = await device(browser, { at: '2026-09-30T12:00' })
     await open(page, 'more')
     const titles = (await page.locator('.grp h2').allTextContents()).map(t => t.trim())
-    assert(titles[0] === 'Together' && titles[1] === 'Get ready', `groups: ${titles}`)
+    assert(JSON.stringify(titles) === JSON.stringify(['Together', 'Get ready', 'Find your way', 'If plans change', 'Help and settings']), `groups: ${titles}`)
+    const ready = await page.locator('.grp', { hasText: 'Get ready' }).locator('a.mrow b').allTextContents()
+    assert(JSON.stringify(ready.map(t => t.trim())) === JSON.stringify(['Bookings', 'Packing']), `Get ready: ${ready}`)
+    assert((await page.locator('.page').textContent()).includes('16 to do · 4 done'), 'the Bookings line changed before the trip')
+    assert(await page.locator('.you a.pj', { hasText: 'Progress & journal' }).count() === 1, 'the Progress & journal button is gone before the trip')
     await ctx.close()
   })
 
@@ -398,6 +415,11 @@ try {
     assert(card.includes('6 of 41 stops done'), card)
     assert(card.includes('Viator · 3 stamps · 2 badges'), card)
     assert(card.includes('Progress & journal'), card)
+    // During the trip the card is one row to Progress: 56 px or more, its whole width a link.
+    const row = page.locator('.you a.prow')
+    assert(await row.getAttribute('href') === tripPath('progress'), `the progress row links to ${await row.getAttribute('href')}`)
+    const rb = await row.boundingBox()
+    assert(rb.height >= 56, `the progress row is ${rb.height} px high`)
     const seals = await page.locator('.strip svg.seal').evaluateAll(els => els.map(e => e.getAttribute('aria-label')))
     assert(seals.length === 6, `${seals.length} seals`)
     assert(/^First stamp badge, earned/.test(seals[0]) && /^Early bird badge, earned/.test(seals[1]), `order: ${seals}`)
@@ -411,6 +433,79 @@ try {
     await ready(page)
     await page.getByRole('link', { name: 'Progress & journal' }).click()
     await page.waitForURL(u => u.pathname.endsWith(`/trips/${TRIP}/progress`))
+    await ctx.close()
+  })
+
+  // Bookings during the trip (slice 06): what is done comes first, as a record, and unticking it on purpose offers Undo.
+  await run('Bookings on trip day 2: kicker "On this trip", Done first with static checks, and "Mark as not done" toasts with an Undo that restores it', async () => {
+    const { ctx, page, errors } = await device(browser)
+    await open(page, 'bookings')
+    assert((await text(page, '.head .kicker')) === 'On this trip', await text(page, '.head .kicker'))
+    const titles = (await page.locator('.sec-h h2').allTextContents()).map(t => t.trim())
+    assert(JSON.stringify(titles.slice(0, 3)) === JSON.stringify(['Done', 'Do now', 'Coming up']), `groups: ${titles}`)
+    const done = page.locator('section', { has: page.locator('.sec-h h2', { hasText: /^Done$/ }) }).locator('article.bk')
+    assert(await done.count() === 4, `${await done.count()} done`)
+    assert(!(await done.locator('input[type=checkbox]').count()), 'a done item still has a live checkbox')
+    assert(await done.locator('.bk-ok').count() === 4, 'a done item has no static check')
+    assert((await done.first().textContent()).includes('Done'), 'no "Done" on the first done item')
+    // Full ink: a done title is the same colour as a to-do title.
+    const ink = await page.locator('article.bk .bk-t').evaluateAll(els => [...new Set(els.map(e => getComputedStyle(e).color))])
+    assert(ink.length === 1, `title colours: ${ink}`)
+    const hostel = done.filter({ hasText: 'Book a hostel' })
+    assert(await hostel.count() === 1, 'the hostel is not under Done')
+    // The hostel, the first thing you look up on arrival, is in the first screen above the tab bar.
+    const hb = await hostel.boundingBox()
+    const tabbar = await page.locator('nav.tabbar').boundingBox()
+    assert(hb.y + 60 <= tabbar.y, `the hostel starts at ${hb.y}, the tab bar at ${tabbar.y}`)
+    await shot(page, 'bookings-390-live')
+
+    await hostel.locator('button.bk-txt').click()
+    const undone = hostel.getByRole('button', { name: 'Mark as not done' })
+    await undone.waitFor()
+    const ub = await undone.boundingBox()
+    assert(ub.height >= 44, `Mark as not done is ${ub.height} px high`)
+    await undone.click()
+    const t = page.locator('.toasts .toast', { hasText: 'Marked as not done' }).last()
+    await t.waitFor()
+    assert((await t.locator('.txt').textContent()).trim() === 'Marked as not done', await t.textContent())
+    const acts = (await t.locator('button').allTextContents()).map(x => x.trim())
+    assert(acts.includes('Undo'), `actions: ${acts}`)
+    const wait = async (what, ok) => {
+      for (let i = 0; i < 40; i++) {
+        if (await ok()) return
+        await page.waitForTimeout(100)
+      }
+      throw new Error(`timed out: ${what}`)
+    }
+    await wait('unticked', async () => !(await readProgress(page))?.bookings?.hostel)
+    await wait('back in the to-dos', async () => (await page.locator('article.bk:not(.done)', { hasText: 'Book a hostel' }).count()) === 1)
+    await t.getByRole('button', { name: 'Undo' }).click()
+    await wait('ticked again', async () => (await readProgress(page))?.bookings?.hostel === true)
+    await wait('back under Done', async () => (await done.filter({ hasText: 'Book a hostel' }).count()) === 1)
+    assert(!errors.length, `page errors: ${errors}`)
+    await ctx.close()
+  })
+
+  await run('Bookings at 320 px on the trip: no scene art, so titles get the width; before the trip the art stays', async () => {
+    for (const at of [FRI, '2026-09-30T12:00']) {
+      const { ctx, page } = await device(browser, { width: 320, at })
+      await open(page, 'bookings')
+      const pics = await page.locator('article.bk .bk-pic').evaluateAll(els => els.filter(e => e.getBoundingClientRect().width > 0).length)
+      if (at === FRI) assert(pics === 0, `${pics} pictures show on the trip at 320 px`)
+      else assert(pics > 0, 'the pictures are gone before the trip')
+      assert(await noSideScroll(page), `sideways scroll: ${JSON.stringify(await sideScroll(page))}`)
+      await ctx.close()
+    }
+  })
+
+  await run('Bookings before the trip: kicker "Before you go", Done last with live checkboxes', async () => {
+    const { ctx, page } = await device(browser, { at: '2026-09-30T12:00' })
+    await open(page, 'bookings')
+    assert((await text(page, '.head .kicker')) === 'Before you go', await text(page, '.head .kicker'))
+    const titles = (await page.locator('.sec-h h2').allTextContents()).map(t => t.trim()).filter(t => ['Do now', 'Coming up', 'Done'].includes(t))
+    assert(titles.at(-1) === 'Done' && titles[0] !== 'Done', `groups: ${titles}`)
+    assert(await page.locator('article.bk.done label.bk-check input[type=checkbox]').count() === 4, 'done items lost their checkboxes before the trip')
+    assert(!(await page.getByRole('button', { name: 'Mark as not done' }).count()), 'Mark as not done shows before the trip')
     await ctx.close()
   })
 

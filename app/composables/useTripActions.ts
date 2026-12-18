@@ -217,7 +217,10 @@ export function useTripActions() {
     toast(`Done: ${stop.title}${suffix}`, { tone: 'ok', actions, keep: true })
   }
 
-  /** Ticks or unticks a booking; a tick says "Booked. One less thing." with "Log €25" when it has one price, and Undo. */
+  /**
+   * Ticks or unticks a booking; a tick says "Booked. One less thing." with "Log €25" when it has one price, and Undo.
+   * Unticking says "Marked as not done" with an Undo that ticks it again.
+   */
   function tickBooking(b: Booking, value?: boolean) {
     const trip = v.trip.value
     if (!b?.id) return
@@ -225,7 +228,12 @@ export function useTripActions() {
     const next = value ?? !was
     if (next === was) return
     v.toggleBooking(b.id, next)
-    if (!next) return
+    if (!next) {
+      // Undo ticks it again only while it is still unticked (not ticked since, here or by a sync).
+      const undo: ToastAction = { label: 'Undo', run: () => v.toggleBooking(b.id, true), valid: () => !v.progress.value.bookings[b.id] }
+      toast('Marked as not done', { tone: 'info', actions: [undo], keep: true })
+      return
+    }
     const actions: ToastAction[] = []
     const exact = costHints(b.cost).exact ?? 0
     const stop = stopForBooking(b.id)
