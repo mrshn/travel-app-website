@@ -377,7 +377,7 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
           <span v-if="shownLink?.kind === 'at'" class="chip at" :title="`At ${shownLink.title}`">
             <AppIcon name="pin" />
             <span class="ellipsis">At {{ shownLink.title }}</span>
-            <button type="button" class="x" :aria-label="`Don't link this cost to ${shownLink.title}`" @click="unlink">
+            <button type="button" class="x hit" :aria-label="`Don't link this cost to ${shownLink.title}`" @click="unlink">
               <AppIcon name="x" size="sm" />
             </button>
           </span>
@@ -466,7 +466,7 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
   gap: 8px;
   min-width: 0;
 }
-/* "For: …" with its unlink × drawn at the full 44 px, as the round end of the pill. */
+/* "For: …" in the cost sheet, with its unlink × drawn at the full 44 px as the round end of the pill. */
 .for { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 0 0 12px; border-radius: 22px; background: var(--surface-2); font-weight: 620; font-size: 14px; }
 .for > .i { color: var(--accent); }
 .for .x, .chip.at .x {
@@ -532,6 +532,8 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
   .top-in { grid-template-columns: minmax(0, 1fr); }
   .amt { font-size: min(40px, calc(100cqi / (var(--len) * .6))); }
   .side { flex-direction: row; align-items: center; justify-content: space-between; }
+  /* The day picker comes right under the "At" chip here: room for the whole 44 px touch area of its ×. */
+  .chip.at { margin-bottom: 2px; }
 }
 /* Its line is kept while empty, so the keypad doesn't move under your finger when the first digit lands. */
 .conv { min-height: 18px; font-size: 13px; line-height: 18px; color: var(--fg-2); }
@@ -540,10 +542,12 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
 .chips .chip { min-height: 40px; padding: 0 14px; font-size: 14px; }
 .chips button.chip { border-color: var(--line); background: var(--surface); color: var(--fg); touch-action: manipulation; }
 .chips button.chip:active { background: var(--surface-3); }
-/* "At …" with its unlink × drawn at the full 44 px, as the round end of the pill. */
-.chip.at { align-self: flex-start; max-width: 100%; min-height: 44px; margin-top: 2px; padding: 0 0 0 12px; gap: 6px; font-size: 13.5px; background: var(--accent-soft); color: var(--accent); }
-.chip.at .x { color: inherit; }
-.chip.at .x .i { width: 16px; height: 16px; }
+/* "At …" on the Costs page: its × is a visible 30 px round end of the pill (it was a bare 22 px glyph) with the
+   44 px touch area. Not drawn at 44 px here: the taller pill pushed Other under the tab bar on a 390 x 844 or
+   393 x 852 iPhone (C2), so the pill is as tall as the old chip and its 2 px margin together. */
+.chip.at { align-self: flex-start; max-width: 100%; min-height: 30px; padding: 0 0 0 10px; border: 0; gap: 5px; font-size: 13px; background: var(--accent-soft); color: var(--accent); }
+.chip.at .x { width: 30px; height: 30px; color: inherit; }
+.chip.at .x .i { width: 15px; height: 15px; }
 .note { display: flex; flex-direction: column; gap: 4px; }
 .note .cap { font-size: 12.5px; font-weight: 650; color: var(--fg-2); }
 .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
