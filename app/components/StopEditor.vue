@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Stop, StopKind, StopTag } from '#shared/types/trip'
+import type { Day, Stop, StopKind, StopTag } from '#shared/types/trip'
 import { parseLatLng } from '#shared/utils/geo'
 import { placeFirstClock } from '#shared/utils/places'
 import { editableStops, findStop, slugify, uid } from '#shared/utils/plan'
@@ -12,7 +12,25 @@ const editor = useQueryState('edit')
 const geo = useGeo()
 
 const isNew = computed(() => editor.value.value === 'new')
-const found = computed(() => (editor.value.value && !isNew.value && v.trip.value ? findStop(v.trip.value, editor.value.value) : null))
+/**
+ * The stop being edited, as it is stored now. Under a version of the plan ("Full rave", "Noel & şehir") that
+ * version's own copy of the stop comes first, so the form shows it and Save, a move and Delete write to that copy;
+ * otherwise the stop where findStop finds it (the base plan first), as before. Only how the editor picks the copy:
+ * the stored shape and findStop are unchanged.
+ */
+const found = computed<{ day: Day, stop: Stop, variant?: string } | null>(() => {
+  const t = v.trip.value
+  const id = editor.value.value
+  if (!t || !id || isNew.value) return null
+  const any = findStop(t, id)
+  const k = v.variant.value
+  if (!any || !k) return any
+  for (const day of [any.day, ...t.days.filter(d => d.id !== any.day.id)]) {
+    const stop = day.variants?.[k]?.stops.find(s => s.id === id)
+    if (stop) return { day, stop, variant: k }
+  }
+  return any
+})
 // A group trip you can only view keeps its plan as the group made it (docs/design/2026-10-14-together.md, T22).
 const open = computed(() => v.canEdit.value && (isNew.value || !!found.value))
 watch(() => !!editor.value.value && !!v.trip.value && !v.canEdit.value, (refused) => {
@@ -88,28 +106,37 @@ function defaultStart(dayId: string, bestTime?: string): string {
   return '10:00'
 }
 
+/** The form for a stored stop (what the editor shows for it). */
+function formOf(s: Stop, dayId: string): FormState {
+  return {
+    title: s.title,
+    dayId,
+    start: toInput(s.start),
+    end: toInput(s.end),
+    kind: s.kind,
+    tip: s.tip ?? '',
+    cost: s.cost ?? '',
+    placeName: s.place?.name ?? '',
+    lat: s.place?.lat ?? null,
+    lng: s.place?.lng ?? null,
+    tags: [...(s.tags ?? [])],
+    minor: !!s.minor,
+    placeId: s.placeId ?? '',
+  }
+}
+
+/** The form as it opened on a stored stop: Save compares each field with it to tell what you changed. */
+let opened: FormState | null = null
+
 function load() {
   const t = v.trip.value
+  opened = null
   if (!t || !open.value) return
   paste.value = ''
   pasteError.value = false
   if (found.value) {
-    const s = found.value.stop
-    Object.assign(f, {
-      title: s.title,
-      dayId: found.value.day.id,
-      start: toInput(s.start),
-      end: toInput(s.end),
-      kind: s.kind,
-      tip: s.tip ?? '',
-      cost: s.cost ?? '',
-      placeName: s.place?.name ?? '',
-      lat: s.place?.lat ?? null,
-      lng: s.place?.lng ?? null,
-      tags: [...(s.tags ?? [])],
-      minor: !!s.minor,
-      placeId: s.placeId ?? '',
-    })
+    opened = formOf(found.value.stop, found.value.day.id)
+    Object.assign(f, formOf(found.value.stop, found.value.day.id))
   }
   else {
     const qDay = typeof route.query.day === 'string' ? route.query.day : undefined
@@ -195,37 +222,76 @@ const endMin = computed(() => fromInput(f.end))
 const valid = computed(() => f.title.trim().length > 0 && startMin.value !== undefined && !!f.dayId)
 const endBeforeStart = computed(() => endMin.value !== undefined && startMin.value !== undefined && endMin.value <= startMin.value)
 
+const sameTags = (a: StopTag[], b: StopTag[]) => [...a].sort().join() === [...b].sort().join()
+
+/**
+ * What Save writes for a stop being edited: each field you changed (compared with the form as it opened) from the
+ * form, every other field from the stop as it is stored now, so an edit that came from another phone meanwhile is
+ * kept. The place (name and pin) counts as one field. If that would put the end at or before the start, the times
+ * are taken from the form as a pair, as you saw them.
+ */
+function merged(stored: FormState): FormState {
+  const o = opened
+  if (!o) return { ...f, tags: [...f.tags] }
+  const placeChanged = f.placeName !== o.placeName || f.lat !== o.lat || f.lng !== o.lng
+  const m: FormState = {
+    title: f.title !== o.title ? f.title : stored.title,
+    dayId: f.dayId !== o.dayId ? f.dayId : stored.dayId,
+    start: f.start !== o.start ? f.start : stored.start,
+    end: f.end !== o.end ? f.end : stored.end,
+    kind: f.kind !== o.kind ? f.kind : stored.kind,
+    tip: f.tip !== o.tip ? f.tip : stored.tip,
+    cost: f.cost !== o.cost ? f.cost : stored.cost,
+    placeName: placeChanged ? f.placeName : stored.placeName,
+    lat: placeChanged ? f.lat : stored.lat,
+    lng: placeChanged ? f.lng : stored.lng,
+    tags: [...(sameTags(f.tags, o.tags) ? stored.tags : f.tags)],
+    minor: f.minor !== o.minor ? f.minor : stored.minor,
+    placeId: stored.placeId,
+  }
+  const s = fromInput(m.start)
+  const e = fromInput(m.end)
+  if (s === undefined || (e !== undefined && e <= s)) {
+    m.start = f.start
+    m.end = f.end
+  }
+  return m
+}
+
 function save() {
   const t = v.trip.value
   if (!t || !valid.value || endBeforeStart.value) return
-  const base: Stop = found.value ? { ...found.value.stop } : { id: `${slugify(f.title)}-${uid('s').slice(-5)}`, start: 0, timeLabel: '', kind: f.kind, title: '', custom: true }
+  const cur = found.value
+  const base: Stop = cur ? { ...cur.stop } : { id: `${slugify(f.title)}-${uid('s').slice(-5)}`, start: 0, timeLabel: '', kind: f.kind, title: '', custom: true }
   // A stop added from a saved place is that place: done, it stamps it, and the place reads "In your plan".
-  if (!found.value && f.placeId && t.places?.some(p => p.id === f.placeId)) base.placeId = f.placeId
+  if (!cur && f.placeId && t.places?.some(p => p.id === f.placeId)) base.placeId = f.placeId
+  const m = cur ? merged(formOf(cur.stop, cur.day.id)) : f
+  const start = fromInput(m.start)!
   const next: Stop = {
     ...base,
-    title: f.title.trim(),
-    start: startMin.value!,
-    end: endMin.value,
-    timeLabel: fmtClock(startMin.value!),
-    kind: f.kind,
-    tip: f.tip.trim() || undefined,
-    cost: f.cost.trim() || undefined,
-    tags: f.tags.length ? f.tags : undefined,
-    minor: f.minor || undefined,
-    place: f.lat !== null && f.lng !== null ? { name: f.placeName.trim() || f.title.trim(), lat: f.lat, lng: f.lng, query: base.place?.query } : null,
+    title: m.title.trim(),
+    start,
+    end: fromInput(m.end),
+    timeLabel: fmtClock(start),
+    kind: m.kind,
+    tip: m.tip.trim() || undefined,
+    cost: m.cost.trim() || undefined,
+    tags: m.tags.length ? m.tags : undefined,
+    minor: m.minor || undefined,
+    place: m.lat !== null && m.lng !== null ? { name: m.placeName.trim() || m.title.trim(), lat: m.lat, lng: m.lng, query: base.place?.query } : null,
   }
   if (next.end === undefined) delete next.end
   const variant = v.variant.value
-  const before = found.value ? { stop: found.value.stop, dayId: found.value.day.id } : null
-  const changed = !before || before.dayId !== f.dayId || gist(before.stop) !== gist(next)
-  if (found.value && found.value.day.id !== f.dayId) {
-    v.trips.moveStop(t.id, found.value.day.id, f.dayId, found.value.variant ?? variant, next)
+  const before = cur ? { stop: cur.stop, dayId: cur.day.id } : null
+  const changed = !before || before.dayId !== m.dayId || gist(before.stop) !== gist(next)
+  if (cur && cur.day.id !== m.dayId) {
+    v.trips.moveStop(t.id, cur.day.id, m.dayId, cur.variant ?? variant, next)
   }
   else {
-    v.trips.upsertStop(t.id, f.dayId, found.value?.variant ?? variant, next)
+    v.trips.upsertStop(t.id, m.dayId, cur?.variant ?? variant, next)
   }
-  if (tg.isGroup.value && changed) tg.announce(changeLine(before, next, f.dayId))
-  toast(found.value ? 'Stop updated' : 'Stop added to your plan', { tone: 'ok' })
+  if (tg.isGroup.value && changed) tg.announce(changeLine(before, next, m.dayId))
+  toast(cur ? 'Stop updated' : 'Stop added to your plan', { tone: 'ok' })
   editor.close()
 }
 

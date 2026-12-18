@@ -101,6 +101,49 @@ const sheetOf = (page, name) => page.getByRole('dialog', { name, exact: true })
 const filterChip = (page, name) => page.locator('.filters').getByRole('button', { name, exact: true })
 const stampsOf = async page => (await readProgress(page))?.stamps ?? {}
 
+/** The Berlin sample trip (app/data/berlin-nye.ts) and its New Year's night stop: Sisyphos in the base plan, Renate in "Noel & şehir". */
+const BERLIN = 'berlin-2026-12'
+const AFTER = 'thu31-after'
+
+/**
+ * Runs fn on a fresh phone that added the Berlin sample trip from Settings, with the version of the plan `variant`
+ * chosen (null: the default, the base plan). Real clock.
+ */
+function withBerlin(browser, variant, fn) {
+  return withPhone(browser, null, { at: null, fresh: true }, async (ph) => {
+    const { page } = ph
+    await page.goto(`${BASE}settings`, { waitUntil: 'domcontentloaded' })
+    await ready(page)
+    await page.getByRole('button', { name: 'Add the sample trip: Berlin: Noel ve yılbaşı', exact: true }).click()
+    await until(() => page.evaluate(id => (JSON.parse(localStorage.getItem('travel:trips:v1') || '[]')).some(t => t.id === id), BERLIN), 'the Berlin trip')
+    if (variant) {
+      await page.evaluate(([id, k]) => {
+        const all = JSON.parse(localStorage.getItem('travel:progress:v1') || '{}')
+        all[id] = { ...all[id], variant: k }
+        localStorage.setItem('travel:progress:v1', JSON.stringify(all))
+      }, [BERLIN, variant])
+    }
+    await fn(ph)
+  })
+}
+
+/** Every stored copy of a Berlin stop, each with the list it sits in ("base" or a version) and its day. */
+const copiesOf = (page, id) => page.evaluate(([tid, sid]) => (JSON.parse(localStorage.getItem('travel:trips:v1') || '[]').find(t => t.id === tid)?.days ?? [])
+  .flatMap(d => [['base', d.stops], ...Object.entries(d.variants ?? {}).map(([k, x]) => [k, x.stops])]
+    .flatMap(([list, stops]) => stops.filter(s => s.id === sid).map(s => ({ list, day: d.id, ...s })))), [BERLIN, id])
+
+/** "base thu31, calm thu31": where the copies sit, sorted. */
+const listsOf = copies => copies.map(c => `${c.list} ${c.day}`).sort().join(', ')
+
+/** Opens the Berlin plan with the stop editor on stop `id`; returns the editor. */
+async function openEditor(page, id) {
+  await page.goto(`${BASE}trips/${BERLIN}/plan?edit=${id}`, { waitUntil: 'domcontentloaded' })
+  await ready(page)
+  const ed = page.getByRole('dialog', { name: 'Edit stop' })
+  await ed.waitFor({ timeout: 8000 })
+  return ed
+}
+
 /** Opens every set ("Show all N") so each matching card is on the page. */
 async function expandAll(page) {
   for (let i = 0; i < 20; i++) {
@@ -794,6 +837,103 @@ try {
       assert(!(await del.textContent()).trim() || (await del.locator('.hide-xs').isHidden()), 'the button is not icon-only at 320 px')
     })
   })
+
+  // ---------- the stop editor under a version of the plan (Berlin's "Noel & şehir", slice 11) ----------
+
+  await check('Version: under "Noel & şehir" a time-only edit of thu31-after keeps Renate as its default; the base plan\'s Sisyphos copy is unchanged; no duplicate in any list', () =>
+    withBerlin(browser, 'calm', async ({ page }) => {
+      const was = await copiesOf(page, AFTER)
+      assert(listsOf(was) === 'base thu31, calm thu31', `before: ${listsOf(was)}`)
+      const ed = await openEditor(page, AFTER)
+      assert(await ed.locator('input.input').first().inputValue() === 'Gece yarısından sonra', 'not the stop\'s title')
+      assert(await ed.locator('input[type="time"]').first().inputValue() === '01:00', 'not the stop\'s start')
+      await ed.locator('input[type="time"]').first().fill('02:00')
+      await ed.getByRole('button', { name: 'Save', exact: true }).click()
+      await toastWith(page, 'Stop updated')
+      const now = await copiesOf(page, AFTER)
+      assert(listsOf(now) === 'base thu31, calm thu31', `a copy was added or lost: ${listsOf(now)}`)
+      const calm = now.find(c => c.list === 'calm')
+      const base = now.find(c => c.list === 'base')
+      assert(calm.options?.default === 'renate', `calm default: ${calm.options?.default}`)
+      assert(calm.start === 1560 && calm.timeLabel === '02:00' && !!calm.updatedAt, `calm: ${JSON.stringify({ start: calm.start, timeLabel: calm.timeLabel })}`)
+      // Everything but the time and the stamp, keys in order; a missing place reads as null, as every save writes it.
+      const keep = ({ list: _l, start: _s, timeLabel: _t, updatedAt: _u, place, ...rest }) =>
+        JSON.stringify(Object.entries({ ...rest, place: place ?? null }).sort(([a], [b]) => a.localeCompare(b)))
+      assert(keep(calm) === keep(was.find(c => c.list === 'calm')), 'the calm copy changed beyond its time')
+      assert(JSON.stringify(base) === JSON.stringify(was.find(c => c.list === 'base')), 'the base copy changed')
+      assert(base.options?.default === 'sisyphos', `base default: ${base.options?.default}`)
+      console.log(`     calm copy: start ${calm.timeLabel}, default ${calm.options.default}; base copy: start ${base.timeLabel}, default ${base.options.default}; copies ${listsOf(now)}`)
+    }))
+
+  await check('Version: the editor shows the version\'s own copy of the stop (its title), and Save keeps it there', () =>
+    withBerlin(browser, 'calm', async ({ page }) => {
+      await page.evaluate(([tid, sid]) => {
+        const all = JSON.parse(localStorage.getItem('travel:trips:v1'))
+        const s = all.find(t => t.id === tid).days.find(d => d.id === 'thu31').variants.calm.stops.find(x => x.id === sid)
+        s.title = 'Renate after midnight'
+        localStorage.setItem('travel:trips:v1', JSON.stringify(all))
+      }, [BERLIN, AFTER])
+      const ed = await openEditor(page, AFTER)
+      assert(await ed.locator('input.input').first().inputValue() === 'Renate after midnight', `title shown: ${await ed.locator('input.input').first().inputValue()}`)
+      await ed.locator('textarea').fill('Card only at the door')
+      await ed.getByRole('button', { name: 'Save', exact: true }).click()
+      await toastWith(page, 'Stop updated')
+      const now = await copiesOf(page, AFTER)
+      const calm = now.find(c => c.list === 'calm')
+      const base = now.find(c => c.list === 'base')
+      assert(listsOf(now) === 'base thu31, calm thu31', `copies: ${listsOf(now)}`)
+      assert(calm.title === 'Renate after midnight' && calm.tip === 'Card only at the door' && calm.options?.default === 'renate', `calm: ${JSON.stringify({ title: calm.title, tip: calm.tip })}`)
+      assert(base.title === 'Gece yarısından sonra' && !base.tip && base.options?.default === 'sisyphos' && !base.updatedAt, `base: ${JSON.stringify({ title: base.title, tip: base.tip })}`)
+    }))
+
+  await check('Version: a field you did not change keeps an edit made meanwhile on another screen; the one you changed wins', () =>
+    withBerlin(browser, 'calm', async ({ ctx, page }) => {
+      const a = await openEditor(page, AFTER)
+      const other = await ctx.newPage()
+      try {
+        const b = await openEditor(other, AFTER)
+        await b.locator('textarea').fill('Meet at the Ostkreuz exit')
+        await b.getByRole('button', { name: 'Save', exact: true }).click()
+        await toastWith(other, 'Stop updated')
+      }
+      finally {
+        await other.close()
+      }
+      await page.waitForTimeout(500)
+      await a.locator('input[type="time"]').first().fill('01:30')
+      await a.getByRole('button', { name: 'Save', exact: true }).click()
+      await toastWith(page, 'Stop updated')
+      const now = await copiesOf(page, AFTER)
+      const calm = now.find(c => c.list === 'calm')
+      assert(listsOf(now) === 'base thu31, calm thu31', `copies: ${listsOf(now)}`)
+      assert(calm.start === 1530 && calm.tip === 'Meet at the Ostkreuz exit' && calm.options?.default === 'renate', `calm: ${JSON.stringify({ start: calm.start, tip: calm.tip, def: calm.options?.default })}`)
+      assert(now.find(c => c.list === 'base').start === 1500, 'the base copy moved')
+    }))
+
+  await check('Version: Delete under "Noel & şehir" removes thu31-after from that version only', () =>
+    withBerlin(browser, 'calm', async ({ page }) => {
+      const ed = await openEditor(page, AFTER)
+      page.once('dialog', d => void d.accept())
+      await ed.getByRole('button', { name: 'Delete stop' }).click()
+      await toastWith(page, 'Stop deleted')
+      const now = await copiesOf(page, AFTER)
+      assert(listsOf(now) === 'base thu31', `copies: ${listsOf(now)}`)
+      assert(now[0].options?.default === 'sisyphos' && now[0].start === 1500 && !now[0].updatedAt, 'the base copy changed')
+    }))
+
+  await check('Version: with the default version (the base plan) a time-only edit changes the base copy only, as before', () =>
+    withBerlin(browser, null, async ({ page }) => {
+      const was = await copiesOf(page, AFTER)
+      const ed = await openEditor(page, AFTER)
+      await ed.locator('input[type="time"]').first().fill('02:00')
+      await ed.getByRole('button', { name: 'Save', exact: true }).click()
+      await toastWith(page, 'Stop updated')
+      const now = await copiesOf(page, AFTER)
+      const base = now.find(c => c.list === 'base')
+      assert(listsOf(now) === 'base thu31, calm thu31', `copies: ${listsOf(now)}`)
+      assert(base.start === 1560 && base.timeLabel === '02:00' && base.options?.default === 'sisyphos' && !!base.updatedAt, `base: ${JSON.stringify({ start: base.start, def: base.options?.default })}`)
+      assert(JSON.stringify(now.find(c => c.list === 'calm')) === JSON.stringify(was.find(c => c.list === 'calm')), 'the calm copy changed')
+    }))
 
   await check('"Add to plan" from a place on the map\'s Saturday suggests Saturday, and the map behind stays on Saturday', () =>
     withPhone(browser, 'map?day=sat&places=1', {}, async ({ page }) => {
