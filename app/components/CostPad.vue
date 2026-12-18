@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { CostCat, StopKind, Trip } from '#shared/types/trip'
 import type { CostEntry } from '#shared/utils/costs'
+import { costCatForKind } from '#shared/utils/costs'
 import { tripMoment } from '#shared/utils/time'
 
 /** "Counts for" values for a cost with no trip day (both store no dayId; the record keeps `when`). */
@@ -19,6 +20,15 @@ export function costPadNoDay(trip: Pick<Trip, 'start' | 'end' | 'timezone' | 'da
 
 /** Kinds of stop a cost can be "at" (a walk or a metro ride on now is not something you pay at). */
 const AT_KINDS: readonly StopKind[] = ['sight', 'food', 'night']
+/**
+ * The category a "For" link suggests with the gold ring, or none: only when it is likely right, so for a sight,
+ * food or night stop, or one with a planned price. A walk or a metro ride without one suggests nothing (the coffee
+ * bought on the way is not Transport); the link itself stays, as it is your choice.
+ */
+export function costPadSuggest(kind: StopKind | undefined, planned: boolean): CostCat | undefined {
+  if (!kind) return undefined
+  return planned || AT_KINDS.includes(kind) ? costCatForKind(kind) : undefined
+}
 /** How long after its planned end a stop still takes a cost of its own kind from the "At" link: lunch paid late. */
 const AT_LATE_MIN = 90
 
@@ -51,7 +61,7 @@ const DOUBLE_TAP_MS = 700
 
 <script setup lang="ts">
 import { useEventListener } from '@vueuse/core'
-import { COST_CATS, costCatForKind, costLoggedFor, costParseAmount, costPadInput } from '#shared/utils/costs'
+import { COST_CATS, costLoggedFor, costParseAmount, costPadInput } from '#shared/utils/costs'
 import type { ResolvedStop } from '#shared/utils/plan'
 import { fmtDate } from '#shared/utils/time'
 
@@ -242,9 +252,14 @@ const previewLine = computed(() => {
   return `Preview is on. This cost is real and counts ${counts}.`
 })
 
+/** Add mode with an amount typed: a category tap saves it, so the tiles look ready and the hint says so. */
+const armed = computed(() => props.mode === 'add' && amount.value !== null)
+const hint = computed(() => (armed.value ? `Tap what it was for to save ${moneyExact(amount.value!, cur.value)}` : 'Type the amount, then tap what it was for.'))
+
 function catName(c: CostCat): string {
   const label = COST_META[c].label
-  return props.mode === 'add' && amount.value ? `Save ${moneyExact(amount.value, cur.value)} as ${label}` : label
+  const name = armed.value ? `Save ${moneyExact(amount.value!, cur.value)} as ${label}` : label
+  return ring.value === c ? `${name}, suggested` : name
 }
 
 // ---------- saving ----------
@@ -342,12 +357,12 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
 </script>
 
 <template>
-  <div ref="root" class="pad" :class="`m-${mode}`">
+  <div ref="root" class="pad cost-pad" :class="[`m-${mode}`, { armed }]">
     <p v-if="shownLink?.kind === 'for'" class="for">
       <AppIcon name="pin" size="sm" />
       <span class="grow ellipsis">For: {{ shownLink.title }}</span>
-      <button type="button" class="btn icon xs plain round" :aria-label="`Don't link this cost to ${shownLink.title}`" @click="unlink">
-        <AppIcon name="x" size="sm" />
+      <button type="button" class="x" :aria-label="`Don't link this cost to ${shownLink.title}`" @click="unlink">
+        <AppIcon name="x" />
       </button>
     </p>
 
@@ -363,7 +378,7 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
             <AppIcon name="pin" />
             <span class="ellipsis">At {{ shownLink.title }}</span>
             <button type="button" class="x hit" :aria-label="`Don't link this cost to ${shownLink.title}`" @click="unlink">
-              <AppIcon name="x" size="xs" />
+              <AppIcon name="x" size="sm" />
             </button>
           </span>
         </div>
@@ -408,7 +423,7 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
       <span class="warn" aria-live="polite">{{ warn }}</span>
       <template v-if="!warn">
         <span v-if="previewLine" class="prev">{{ previewLine }}</span>
-        <span v-else-if="mode === 'add'" class="hint">Type the amount, then tap what it was for.</span>
+        <span v-else-if="mode === 'add'" class="hint">{{ hint }}</span>
       </template>
     </p>
 
@@ -419,7 +434,7 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
         type="button"
         class="cat"
         :class="{ ring: ring === c }"
-        :style="{ '--c': COST_META[c].color }"
+        :style="{ '--c': c === 'stay' ? 'var(--pad-stay)' : COST_META[c].color }"
         :aria-label="catName(c)"
         :aria-pressed="mode === 'edit' ? cat === c : undefined"
         @click="tapCat(c)"
@@ -441,9 +456,34 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
 </template>
 
 <style scoped>
-.pad { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.for { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 12px; background: var(--surface-2); font-weight: 620; font-size: 14px; }
-.for .i { color: var(--accent); }
+.pad {
+  /* The gold ring: 3:1 or more against the tile in light (#E8EAE5) and dark (see the unscoped block below). */
+  --pad-ring: #8F6A14;
+  /* Stay's grey icon in light: as dark as its neighbours, so the tile doesn't look disabled. */
+  --pad-stay: #6B747A;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+/* "For: …" in the cost sheet, with its unlink × drawn at the full 44 px as the round end of the pill. */
+.for { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 0 0 12px; border-radius: 22px; background: var(--surface-2); font-weight: 620; font-size: 14px; }
+.for > .i { color: var(--accent); }
+.for .x, .chip.at .x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  color: var(--fg-2);
+  touch-action: manipulation;
+  transition: background .12s ease, transform .08s ease;
+}
+.for .x:active, .chip.at .x:active { background: color-mix(in srgb, currentColor 18%, transparent); transform: scale(.94); }
 .top { container-type: inline-size; }
 .top-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px 12px; }
 .amtbox { display: flex; flex-direction: column; min-width: 0; }
@@ -493,15 +533,21 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
   .amt { font-size: min(40px, calc(100cqi / (var(--len) * .6))); }
   .side { flex-direction: row; align-items: center; justify-content: space-between; }
   /* The day picker comes right under the "At" chip here: room for the whole 44 px touch area of its ×. */
-  .chip.at { margin-bottom: 4px; }
+  .chip.at { margin-bottom: 2px; }
 }
 /* Its line is kept while empty, so the keypad doesn't move under your finger when the first digit lands. */
 .conv { min-height: 18px; font-size: 13px; line-height: 18px; color: var(--fg-2); }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.chips .chip { min-height: 30px; font-size: 13px; }
-.chips button.chip { border-color: var(--line); background: var(--surface); color: var(--fg); }
-.chip.at { align-self: flex-start; max-width: 100%; min-height: 28px; margin-top: 2px; padding-right: 3px; font-size: 13px; background: var(--accent-soft); color: var(--accent); }
-.chip.at .x { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: none; color: inherit; padding: 0; }
+/* Quick picks drawn 40 px tall, easy to see and hit outdoors (the touch area is 44 px). */
+.chips .chip { min-height: 40px; padding: 0 14px; font-size: 14px; }
+.chips button.chip { border-color: var(--line); background: var(--surface); color: var(--fg); touch-action: manipulation; }
+.chips button.chip:active { background: var(--surface-3); }
+/* "At …" on the Costs page: its × is a visible 30 px round end of the pill (it was a bare 22 px glyph) with the
+   44 px touch area. Not drawn at 44 px here: the taller pill pushed Other under the tab bar on a 390 x 844 or
+   393 x 852 iPhone (C2), so the pill is as tall as the old chip and its 2 px margin together. */
+.chip.at { align-self: flex-start; max-width: 100%; min-height: 30px; padding: 0 0 0 10px; border: 0; gap: 5px; font-size: 13px; background: var(--accent-soft); color: var(--accent); }
+.chip.at .x { width: 30px; height: 30px; color: inherit; }
+.chip.at .x .i { width: 15px; height: 15px; }
 .note { display: flex; flex-direction: column; gap: 4px; }
 .note .cap { font-size: 12.5px; font-weight: 650; color: var(--fg-2); }
 .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -524,6 +570,11 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
 .key .i { width: 24px; height: 24px; }
 .line { font-size: 13.5px; line-height: 1.4; }
 .m-add .line { min-height: 20px; }
+/* 320 px phones: room for two lines, so the tiles never move when the hint changes or wraps. It takes 4 px of
+   each gap around it, so the tiles still end above the tab bar on a 320 x 640 phone (C2). */
+@media (max-width: 359px) {
+  .m-add .line { min-height: 2.8em; margin: -4px 0; display: grid; align-content: center; }
+}
 /* Rendered even while empty (an empty inline box takes no room): a live region that appears only with its
    message is not read out reliably. */
 .line .warn { color: var(--warn); font-weight: 650; }
@@ -532,9 +583,11 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
 .cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .cat {
   min-height: 48px;
-  padding: 4px 4px;
+  /* 3.5 + 1.5 px: the same 5 px above and below the content as before the border grew. */
+  padding: 3.5px 4px;
   border-radius: 12px;
-  border: 1px solid transparent;
+  /* 1.5 px always (transparent until armed), so arming changes a colour and never the size. */
+  border: 1.5px solid transparent;
   background: var(--surface-2);
   color: var(--fg);
   font-weight: 650;
@@ -549,12 +602,14 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
-  transition: background .12s ease, transform .08s ease;
+  transition: background .12s ease, border-color .12s ease, transform .08s ease;
 }
 .cat .i { color: var(--c); width: 19px; height: 19px; }
 .cat span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat:active { transform: scale(.97); }
-.cat.ring { border-color: var(--gold-rim); box-shadow: 0 0 0 1.5px var(--gold-rim); }
+/* An amount is typed: a tap saves it. The tiles keep their tint and get a border, so they look ready. */
+.armed .cat { border-color: var(--fg-2); }
+.cat.ring, .armed .cat.ring { border-color: var(--pad-ring); box-shadow: 0 0 0 1.5px var(--pad-ring); }
 .cat[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 .cat[aria-pressed="true"] .i { color: currentColor; }
 .acts { display: flex; gap: 10px; margin-top: 6px; }
@@ -570,6 +625,15 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
   .key:hover { background: var(--surface-2); }
   .cat:hover { background: var(--surface-3); }
   .cat[aria-pressed="true"]:hover { background: var(--accent); }
-  .chip.at .x:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+  .for .x:hover, .chip.at .x:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+  .chips button.chip:hover { background: var(--surface-2); }
+}
+</style>
+
+<style>
+/* Dark theme: the stock gold rim already has 3:1 and more on the dark tile, and Stay keeps its own grey. */
+:root[data-theme="dark"] .cost-pad { --pad-ring: var(--gold-rim); --pad-stay: var(--c-rest); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cost-pad { --pad-ring: var(--gold-rim); --pad-stay: var(--c-rest); }
 }
 </style>

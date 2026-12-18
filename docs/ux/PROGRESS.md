@@ -21,7 +21,7 @@ public log: what is done, what comes next, and where to pick it up again. Decisi
 
 ## Current position
 
-Phase 4, building slices. Merged: 01, 11, 02, 04, 07. In progress: 03 (revision), 08, 12. Next: 13 and 05, then 06, 09, 10.
+Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08. In progress: 03 (revision), 12, 13, 05. Next: 06, 09, 10.
 
 ## Phases
 
@@ -56,3 +56,4 @@ Each slice is one `--no-ff` merge on `main`: `git revert -m 1 <merge>` undoes it
 | 02 | Now gives one instruction, in words | `ux/02-now-one-voice` | Merged after 3 of 3 judges; hero and Next card always agree; 31 new e2e checks. The full gate on main then caught the hero title's touch area at 41.8 px (group S6); fixed on the branch, judged again 3 of 3, merged as a second merge |
 | 04 | An Undo you can catch, and that never brings back stale data | `ux/04-undo-you-can-trust` | Merged after 3 of 3 judges; Undos check the records they would restore |
 | 07 | Stop sheet: Directions and Edit under the thumb | `ux/07-stop-sheet` | Merged after 3 of 3 judges twice (before and after the ruling's added iPhone-inset check) |
+| 08 | The cost pad says what a tap does | `ux/08-cost-pad` | Merged after 3 of 3 judges; the At chip's unlink x is drawn 30 px (a 44 px chip pushed Other under the tab bar, C2) |
