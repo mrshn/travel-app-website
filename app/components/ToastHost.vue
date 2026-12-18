@@ -1,13 +1,50 @@
 <script setup lang="ts">
-const { items, act, hold, release, clearOf } = useToasts()
+const { items, act, hold, release, setHidden, sweep, clearOf } = useToasts()
 
 const ICON = { ok: 'check', warn: 'alert', gold: 'medal', info: 'info' } as const
 
 /** A toast stays while keyboard focus is in it, so you can reach its buttons with Tab. */
 function focusOut(e: FocusEvent, id: number) {
   const to = e.relatedTarget as Node | null
-  if (!to || !(e.currentTarget as HTMLElement).contains(to)) release(id)
+  if (!to || !(e.currentTarget as HTMLElement).contains(to)) release(id, 'focus')
 }
+
+// ---------- time that waits for you ----------
+// A finger on a toast holds it (reaching for Undo while walking); lifting it, anywhere, gives it at least 3 s more.
+// While the app is in the background every timer waits. Each second, and again at a tap, an Undo's check runs:
+// one whose change has been overtaken (an edit here or from a sync) closes, held or not.
+const fingered = new Set<number>()
+function fingerDown(id: number) {
+  fingered.add(id)
+  hold(id, 'finger')
+}
+function fingerUp() {
+  for (const id of fingered) release(id, 'finger')
+  fingered.clear()
+}
+const onVisibility = () => setHidden(document.visibilityState === 'hidden')
+
+let sweeper: ReturnType<typeof setInterval> | undefined
+function stopSweeping() {
+  if (sweeper) clearInterval(sweeper)
+  sweeper = undefined
+}
+onMounted(() => {
+  onVisibility()
+  document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('pointerup', fingerUp, { passive: true })
+  window.addEventListener('pointercancel', fingerUp, { passive: true })
+  watch(() => items.value.length > 0, (any) => {
+    if (any && !sweeper) sweeper = setInterval(sweep, 1000)
+    else if (!any) stopSweeping()
+  }, { immediate: true })
+})
+onBeforeUnmount(() => {
+  stopSweeping()
+  document.removeEventListener('visibilitychange', onVisibility)
+  window.removeEventListener('pointerup', fingerUp)
+  window.removeEventListener('pointercancel', fingerUp)
+})
 
 // ---------- keeping clear of a cost pad ----------
 // Toasts take taps, so one over a cost pad catches a tap meant for a key or a category (or lands it on Undo).
@@ -113,14 +150,15 @@ onBeforeUnmount(() => {
         v-for="(t, i) in items"
         :key="t.id"
         class="toast"
-        :class="[t.tone ? `t-${t.tone}` : '', { off: i < hidden }]"
-        @focusin="hold(t.id)"
+        :class="[t.tone ? `t-${t.tone}` : '', { off: i < hidden, 'has-acts': !!t.actions?.length }]"
+        @focusin="hold(t.id, 'focus')"
+        @pointerdown="fingerDown(t.id)"
         @focusout="focusOut($event, t.id)"
       >
         <AppIcon :name="ICON[t.tone ?? 'info']" size="sm" />
         <span class="txt">{{ t.text }}</span>
         <span v-if="t.actions?.length" class="acts">
-          <button v-for="(a, j) in t.actions" :key="j" class="act hit" type="button" @click="act(t.id, a)">
+          <button v-for="(a, j) in t.actions" :key="j" class="act" type="button" @click="act(t.id, a)">
             {{ a.label }}
           </button>
         </span>
@@ -143,9 +181,14 @@ onBeforeUnmount(() => {
 .toast.t-gold .i { color: var(--toast-act); }
 /* Text keeps at least 150 px; with less room (two actions at 320 px) the actions wrap to a second line, on the right. */
 .txt { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
-.acts { display: flex; gap: 6px; margin-left: auto; flex: none; }
-.act { background: none; border: 0; color: var(--toast-act); font-weight: 700; padding: 5px 7px; border-radius: 8px; font-size: 14px; white-space: nowrap; }
-.act:hover { background: color-mix(in srgb, var(--toast-act) 16%, transparent); }
+.acts { display: flex; gap: 4px; margin-left: auto; flex: none; }
+/* With actions the toast is drawn around 44 px buttons (a thumb's size, outdoors), so it keeps less padding of its own;
+   the text keeps its breathing room when the actions wrap under it. */
+.toast.has-acts { padding: 4px 4px 4px 14px; }
+.toast.has-acts .txt { padding: 8px 0; }
+.act { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 10px; background: none; border: 0; color: var(--toast-act); font-weight: 700; border-radius: 10px; font-size: 14px; white-space: nowrap; touch-action: manipulation; }
+.act:active { background: color-mix(in srgb, var(--toast-act) 24%, transparent); }
+@media (hover: hover) { .act:hover { background: color-mix(in srgb, var(--toast-act) 16%, transparent); } }
 .act:focus-visible { outline-color: var(--toast-act); }
 .toast-enter-active, .toast-leave-active { transition: all .22s ease; }
 /* Coming in, a toast takes no taps yet: the second tap of a double tap on a tick or a save goes through to the

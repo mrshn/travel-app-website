@@ -470,6 +470,232 @@ await test('P4 the rest of today off at Fri 16:40 skips seven stops, keeps the b
   }
 })
 
+// ---------- an Undo you can catch, and that never brings back stale data (slice 04) ----------
+
+/** The toast on screen (not leaving) that says `text`, or null. */
+const shownToast = async (page, text) => {
+  const t = page.locator('.toasts .toast:not(.toast-leave-active)', { hasText: text })
+  return (await t.count()) ? t.last() : null
+}
+/** Moves inside the app as a tapped link does (a full load would drop the toasts). */
+async function goTo(page, pathAndQuery) {
+  await page.evaluate((to) => {
+    history.pushState(null, '', to)
+    dispatchEvent(new PopStateEvent('popstate', { state: null }))
+  }, pathAndQuery)
+  await page.waitForFunction(to => `${location.pathname}${location.search}` === to, pathAndQuery)
+}
+const tripPath = (page, section) => new URL(page.url()).pathname.replace(/[^/]+\/?$/, section)
+/**
+ * Changes a stop the way a sync writes the trip store: a new copy of the saved trips, put in storage and announced
+ * as a storage event (the store reads it as a whole new array, as from another tab or the cloud). With `tapUndo`,
+ * the toast's Undo is tapped in the same task, before any check could run: a tap that races the change.
+ */
+function syncEditStop(page, dayId, stopId, patch, tapUndo = '') {
+  return page.evaluate(({ id, dayId, stopId, patch, tapUndo }) => {
+    const key = 'travel:trips:v1'
+    const trips = JSON.parse(localStorage.getItem(key) || '[]')
+    const st = trips.find(t => t.id === id)?.days.find(d => d.id === dayId)?.stops.find(x => x.id === stopId)
+    if (!st) return 'no stop'
+    Object.assign(st, patch, { updatedAt: new Date().toISOString() })
+    const newValue = JSON.stringify(trips)
+    localStorage.setItem(key, newValue)
+    dispatchEvent(new StorageEvent('storage', { key, newValue, storageArea: localStorage }))
+    if (tapUndo) {
+      const t = [...document.querySelectorAll('.toasts .toast')].find(el => el.querySelector('.txt')?.textContent.includes(tapUndo))
+      const b = t && [...t.querySelectorAll('button')].find(x => x.textContent.trim() === 'Undo')
+      if (!b) return 'no Undo to tap'
+      b.click()
+    }
+    return 'ok'
+  }, { id: TRIP, dayId, stopId, patch, tapUndo })
+}
+const REFUSED = 'Can\'t undo: this changed since'
+
+await test('P15 the day shift\'s Undo is still on screen at 7 s with no focus or finger on it, drawn 44 px tall; it leaves by 11 s', async () => {
+  const ph = await open('now')
+  try {
+    const { page } = ph
+    const sh = await step(page, 'late')
+    const t0 = Date.now()
+    await sh.getByRole('button', { name: 'Move 7 stops' }).click()
+    const t = await toastWith(page, 'Moved 7 stops by 30 min')
+    await sh.waitFor({ state: 'detached' })
+    const undo = t.getByRole('button', { name: 'Undo' })
+    const box = await undo.boundingBox()
+    assert(box && box.height >= 44 && box.width >= 44, `Undo is drawn ${box && `${Math.round(box.width)} x ${Math.round(box.height)}`}`)
+    await sleep(Math.max(0, 7000 - (Date.now() - t0)))
+    assert(!(await page.evaluate(() => !!document.activeElement?.closest('.toasts'))), 'focus is in the toast')
+    assert(await shownToast(page, 'Moved 7 stops by 30 min'), `the Undo left before 7 s (${Date.now() - t0} ms)`)
+    await until(async () => !(await shownToast(page, 'Moved 7 stops by 30 min')), 'the Undo is still there at 11 s', 4000)
+    assert((await stopOf(page, 'fri', PONTE))?.start === 1020, 'the shift did not stay')
+    assert(!ph.errors.length, `page errors: ${ph.errors.join(' / ')}`)
+  }
+  finally {
+    await done(ph)
+  }
+})
+
+await test('P15 a further edit of the day withdraws the shift\'s Undo; the newer one still works', async () => {
+  const ph = await open('now')
+  try {
+    const { page } = ph
+    let sh = await step(page, 'late')
+    await sh.getByRole('button', { name: 'Move 7 stops' }).click()
+    await toastWith(page, 'Moved 7 stops by 30 min')
+    await sh.waitFor({ state: 'detached' })
+    sh = await step(page, 'late')
+    await sh.getByRole('button', { name: '15 minutes', exact: true }).click()
+    assert(await shownToast(page, 'Moved 7 stops by 30 min'), 'the first Undo left before the second edit')
+    await sh.getByRole('button', { name: /^Move \d+ stops?$/ }).click()
+    const t0 = Date.now()
+    const second = await toastWith(page, 'by 15 min')
+    await until(async () => !(await shownToast(page, 'Moved 7 stops by 30 min')), 'the first Undo is still on screen after a further edit of the day', 2500)
+    assert(Date.now() - t0 < 3000, 'the first Undo left by timing out, not by its check')
+    assert((await stopOf(page, 'fri', PONTE))?.start === 1035, `Ponte after both: ${JSON.stringify(await stopOf(page, 'fri', PONTE))}`)
+    await second.getByRole('button', { name: 'Undo' }).click()
+    await until(async () => (await stopOf(page, 'fri', PONTE))?.start === 1020, 'the newer Undo did not put back the first shift')
+    await sleep(300)
+    assert((await stopOf(page, 'fri', PONTE))?.start === 1020, 'the first shift was undone too')
+    assert(!ph.errors.length, `page errors: ${ph.errors.join(' / ')}`)
+  }
+  finally {
+    await done(ph)
+  }
+})
+
+await test('P15 an edit written the way a sync writes it withdraws the shift\'s Undo; a tap that races it runs nothing', async () => {
+  const ph = await open('now')
+  try {
+    const { page } = ph
+    let sh = await step(page, 'late')
+    await sh.getByRole('button', { name: 'Move 7 stops' }).click()
+    await toastWith(page, 'Moved 7 stops by 30 min')
+    await sh.waitFor({ state: 'detached' })
+    const t0 = Date.now()
+    assert(await syncEditStop(page, 'fri', 'galleria-sciarra', { title: 'Galleria Sciarra (from a sync)' }) === 'ok', 'the sync write failed')
+    await until(async () => !(await shownToast(page, 'Moved 7 stops by 30 min')), 'the Undo is still on screen after a sync changed the day', 2500)
+    assert(Date.now() - t0 < 3000, 'the Undo left by timing out, not by its check')
+    let fri = new Map((await dayStops(page, 'fri')).map(x => [x.id, x]))
+    assert(fri.get('galleria-sciarra')?.title === 'Galleria Sciarra (from a sync)' && fri.get(PONTE)?.start === 1020, 'the sync\'s edit or the shift was lost')
+
+    // The race: a sync lands and Undo is tapped before the next check.
+    sh = await step(page, 'late')
+    await sh.getByRole('button', { name: '15 minutes', exact: true }).click()
+    await sh.getByRole('button', { name: /^Move \d+ stops?$/ }).click()
+    await toastWith(page, 'by 15 min')
+    await sh.waitFor({ state: 'detached' })
+    assert(await syncEditStop(page, 'fri', 'trevi-fountain', { title: 'Trevi Fountain (from a sync)' }, 'by 15 min') === 'ok', 'the racing tap failed')
+    await toastWith(page, REFUSED)
+    await sleep(300)
+    fri = new Map((await dayStops(page, 'fri')).map(x => [x.id, x]))
+    assert(fri.get('trevi-fountain')?.title === 'Trevi Fountain (from a sync)', 'the racing Undo overwrote the sync\'s edit')
+    assert(fri.get(PONTE)?.start === 1035, `the racing Undo ran: Ponte ${JSON.stringify(fri.get(PONTE))}`)
+    assert(!(await shownToast(page, 'by 15 min')), 'the refused Undo stayed')
+    assert(!ph.errors.length, `page errors: ${ph.errors.join(' / ')}`)
+  }
+  finally {
+    await done(ph)
+  }
+})
+
+await test('P15 after Starting later, deleting the moved stop on its new day withdraws the Undo; no copy comes back', async () => {
+  const ph = await open('now?changed=1', { progress: friFresh })
+  try {
+    const { page } = ph
+    const sh = await step(page, 'later')
+    await sh.getByLabel('I\'ll start at').fill('13:00')
+    await sleep(200)
+    await sh.getByRole('button', { name: /^Apply/ }).click()
+    const t = await toastWith(page, 'Skipped 3 stops')
+    await sh.waitFor({ state: 'detached' })
+    // A finger on the toast holds it while the plan opens, so only its check can take it away.
+    await t.dispatchEvent('pointerdown')
+    assert((await savedTrip(page)).days.find(d => d.id === 'sat').stops.some(x => x.id === VATICAN), 'the Vatican did not move')
+    await goTo(page, `${tripPath(page, 'plan')}?day=sat&edit=${VATICAN}`)
+    const editor = page.getByRole('dialog', { name: 'Edit stop' })
+    await editor.waitFor({ timeout: 5000 })
+    assert(await shownToast(page, 'Skipped 3 stops'), 'the Undo left before the delete')
+    page.once('dialog', d => d.accept())
+    await editor.getByRole('button', { name: 'Delete stop' }).click()
+    const t0 = Date.now()
+    await until(async () => !(await savedTrip(page)).days.find(d => d.id === 'sat').stops.some(x => x.id === VATICAN), 'the delete did not happen')
+    await until(async () => !(await shownToast(page, 'Skipped 3 stops')), 'the Undo is still on screen after its moved stop was deleted', 2500)
+    assert(Date.now() - t0 < 3000, 'the Undo left by timing out, not by its check')
+    await sleep(1200)
+    const saved = await savedTrip(page)
+    const copies = saved.days.flatMap(d => [...d.stops, ...Object.values(d.variants ?? {}).flatMap(x => x.stops)]).filter(x => x.id === VATICAN)
+    assert(!copies.length, `a copy of the deleted stop came back: ${JSON.stringify(copies.map(x => x.updatedAt))}`)
+    const p = await readProgress(page)
+    for (const id of [METRO, BONCI, ST_PETER]) assert(p.stops[id]?.status === 'skipped', `${id} lost its skip`)
+    assert(!ph.errors.length, `page errors: ${ph.errors.join(' / ')}`)
+  }
+  finally {
+    await done(ph)
+  }
+})
+
+await test('P15 the shift\'s Undo survives three quick plain toasts, and still works', async () => {
+  const ph = await open('now', { permissions: ['clipboard-read', 'clipboard-write'] })
+  try {
+    const { page } = ph
+    let sh = await step(page, 'late')
+    await sh.getByRole('button', { name: 'Move 7 stops' }).click()
+    await toastWith(page, 'Moved 7 stops by 30 min')
+    const t0 = Date.now()
+    await sh.waitFor({ state: 'detached' })
+    // The flight card and its Copy button can sit under the toasts (a tap there waits for them): the keyboard reaches them.
+    sh = await openChanged(page)
+    await card(page, 'flight').focus()
+    await page.keyboard.press('Enter')
+    await sh.locator('.step-h').waitFor()
+    await sleep(200)
+    const copy = sh.locator('.msg').first().getByRole('button', { name: 'Copy' })
+    await copy.focus()
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Enter')
+    await until(async () => (await page.locator('.toasts .toast:not(.toast-leave-active)', { hasText: 'copied' }).count()) >= 2, 'the plain toasts did not show')
+    const t = await shownToast(page, 'Moved 7 stops by 30 min')
+    const now = (await page.locator('.toasts .toast:not(.toast-leave-active) .txt').allTextContents()).map(flat)
+    assert(t, `a plain toast pushed out the Undo (after ${Date.now() - t0} ms; on screen: ${now.join(' | ')})`)
+    assert(now.length === 3, `${now.length} toasts on screen: ${now.join(' | ')}`)
+    await t.getByRole('button', { name: 'Undo' }).click()
+    await until(async () => (await stopOf(page, 'fri', PONTE))?.start === 990, 'Undo did not put Ponte back')
+    assert(!ph.errors.length, `page errors: ${ph.errors.join(' / ')}`)
+  }
+  finally {
+    await done(ph)
+  }
+})
+
+await test('P15 editing a just-added cost withdraws its Undo; the edited cost stays', async () => {
+  const ph = await open('costs')
+  try {
+    const { page } = ph
+    const pad = page.locator('.padcard')
+    for (const ch of '3.5') await pad.getByRole('button', { name: ch === '.' ? 'Decimal point' : ch, exact: true }).click()
+    await pad.locator('button.cat', { hasText: 'Food' }).click()
+    await toastWith(page, 'Added €3.50')
+    const rec = await until(async () => Object.values(await expensesOf(page)).find(e => e.amount === 3.5 && !e.deleted), 'no record')
+    await goTo(page, `${tripPath(page, 'costs')}?cost=${rec.id}`)
+    const sh = sheetOf(page, 'Edit cost')
+    await sh.waitFor({ timeout: 5000 })
+    await sleep(200)
+    await sh.getByRole('button', { name: '4', exact: true }).click()
+    assert(await shownToast(page, 'Added €3.50'), 'the Undo left before the edit')
+    await sh.getByRole('button', { name: 'Save', exact: true }).click()
+    const t0 = Date.now()
+    await until(async () => (await expensesOf(page))[rec.id]?.amount === 4, 'the edit did not save')
+    await until(async () => !(await shownToast(page, 'Added €3.50')), 'the cost\'s Undo is still on screen after the cost was edited', 2500)
+    assert(Date.now() - t0 < 3000, 'the Undo left by timing out, not by its check')
+    const after = (await expensesOf(page))[rec.id]
+    assert(after && after.amount === 4 && !after.deleted, `the edited cost: ${JSON.stringify(after)}`)
+    assert(!ph.errors.length, `page errors: ${ph.errors.join(' / ')}`)
+  }
+  finally {
+    await done(ph)
+  }
+})
+
 // ---------- a cancelled or delayed flight ----------
 
 await test('P5 the flight card: the checklist keeps its ticks for the visit; the message to your stay in English and Italian, copied', async () => {

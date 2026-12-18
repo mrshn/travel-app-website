@@ -6,7 +6,7 @@ import {
   changesStayMessage, type ChangesMoveTarget,
 } from '#shared/utils/changes'
 import { CLAIM_GUIDE } from '#shared/utils/claims'
-import type { DayPlan, ResolvedStop } from '#shared/utils/plan'
+import { editableStops, type DayPlan, type ResolvedStop } from '#shared/utils/plan'
 import { fmtClock, fmtDuration, parseClock } from '#shared/utils/time'
 
 /**
@@ -137,13 +137,38 @@ function okForEveryone(what: string): boolean {
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 
-/** Remembers the marks of stops about to be skipped, and gives a function that puts them back. */
-function skipAll(stops: readonly ResolvedStop[]): () => void {
+/**
+ * Remembers the marks of stops about to be skipped, and gives a function that puts them back and a check that
+ * none of those marks changed since the skip (here or from a sync).
+ */
+function skipAll(stops: readonly ResolvedStop[]): { undo: () => void, valid: () => boolean } {
   const before = stops.map(s => ({ id: s.id, mark: v.progress.value.stops[s.id] }))
   for (const s of stops) v.mark(s.id, 'skipped')
-  return () => {
-    for (const b of before) v.mark(b.id, b.mark?.status ?? null, b.mark?.at)
+  const set = stops.map(s => markSig(s.id))
+  return {
+    undo: () => {
+      for (const b of before) v.mark(b.id, b.mark?.status ?? null, b.mark?.at)
+    },
+    valid: () => stops.every((s, i) => markSig(s.id) === set[i]),
   }
+}
+
+// ---------- Undo that never brings back stale data ----------
+// Each Undo here compares what it would put back over with the state right after its change: the day's stop list
+// in that version of the plan (as the trip store has it now, so a sync's write counts) and the marks it set. Any
+// difference withdraws the Undo as a whole (ToastHost closes the toast; a tap that races it runs nothing).
+/** A stop's mark as stable JSON. */
+const markSig = (id: string) => undoSig(v.progress.value.stops[id] ?? null)
+/** A day's stop list in a version of the plan as stable JSON; '' when the trip or the day is gone. */
+function listSig(tripId: string, dayId: string, variant: string | undefined): string {
+  const day = v.trips.get(tripId)?.days.find(d => d.id === dayId)
+  return day ? undoSig(editableStops(day, variant)) : ''
+}
+/** A check that the lists of these days are as they are now. */
+function listsUnchanged(tripId: string, dayIds: readonly string[], variant: string | undefined): () => boolean {
+  const days = [...new Set(dayIds)]
+  const now = days.map(d => listSig(tripId, d, variant))
+  return () => days.every((d, i) => !!now[i] && listSig(tripId, d, variant) === now[i])
 }
 
 // ---------- running late ----------
@@ -196,8 +221,11 @@ function applyLate() {
   tg.announce(`${name.value} moved ${plural(n, 'stop')} of ${label} by ${fmtDuration(d)}`)
   toast(`Moved ${plural(n, 'stop')} by ${fmtDuration(d)}`, {
     tone: 'ok',
+    keep: true,
     actions: [{
       label: 'Undo',
+      // The whole day goes back, so only while nothing in it changed since.
+      valid: listsUnchanged(t.id, [dayId], variant),
       run: () => {
         v.trips.editDayStops(t.id, dayId, variant, (list) => {
           list.splice(0, list.length, ...clone(was))
@@ -266,6 +294,10 @@ function applyLater() {
   const from = p.view.day.id
   const unskip = skipAll(skips)
   for (const mv of moves) v.trips.moveStop(t.id, from, mv.to, variant, clone(mv.stop.base))
+  // Undo moves stops back and puts marks back: only while the day they left, every day they went to and every mark
+  // it set are as they are now. moveStop adds the stop it is given even when the day it left lost it since, so a
+  // later Undo could bring back a copy of a stop deleted or moved meanwhile.
+  const listsOk = listsUnchanged(t.id, [from, ...moves.map(mv => mv.to)], variant)
   if (moves.length) {
     tg.announce(moves.length === 1
       ? `${name.value} moved ${moves[0]!.stop.title} to ${targetLabel(moves[0]!.to)}`
@@ -278,10 +310,12 @@ function applyLater() {
   const text = parts.join(' · ')
   toast(text.charAt(0).toUpperCase() + text.slice(1), {
     tone: 'ok',
+    keep: true,
     actions: [{
       label: 'Undo',
+      valid: () => listsOk() && unskip.valid(),
       run: () => {
-        unskip()
+        unskip.undo()
         for (const mv of moves) v.trips.moveStop(t.id, mv.to, from, variant, clone(mv.stop.base))
         if (moves.length) tg.announce(`${name.value} put ${moves.length === 1 ? moves[0]!.stop.title : plural(moves.length, 'stop')} back on ${dayLabelOf(p)}`)
       },
@@ -346,7 +380,11 @@ function applyOff() {
   if (!r?.skip.length) return
   const n = r.skip.length
   const unskip = skipAll(r.skip)
-  toast(`The rest of today is off: ${plural(n, 'stop')} skipped`, { tone: 'ok', actions: [{ label: 'Undo', run: unskip }] })
+  toast(`The rest of today is off: ${plural(n, 'stop')} skipped`, {
+    tone: 'ok',
+    keep: true,
+    actions: [{ label: 'Undo', run: unskip.undo, valid: unskip.valid }],
+  })
   close()
 }
 
