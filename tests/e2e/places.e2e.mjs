@@ -824,7 +824,7 @@ try {
       await until(async () => (await sheetOf(page, 'Capitoline Museums').locator('.planrow').textContent().catch(() => '')).includes('In your plan: Fri 9 Oct · 17:00'), 'the place in the plan')
     }))
 
-  await check('Stop editor: a photo spot starts at its best light; the icon-only delete button is named "Delete stop"', async () => {
+  await check('Stop editor: a photo spot starts at its best light; at 320 px the footer\'s "Delete stop" is a text button, and it deletes on a second tap', async () => {
     await withPhone(browser, 'places?place=photo-pincio-terrace', {}, async ({ page }) => {
       await sheetOf(page, 'Pincio terrace').getByRole('button', { name: 'Add to plan' }).click()
       const ed = page.getByRole('dialog', { name: 'Add a stop' })
@@ -832,9 +832,21 @@ try {
       assert(await ed.locator('input[type="time"]').first().inputValue() === '18:00', `start ${await ed.locator('input[type="time"]').first().inputValue()}`)
     })
     await withPhone(browser, 'plan?edit=pantheon', { width: 320 }, async ({ page }) => {
-      const del = page.getByRole('dialog', { name: 'Edit stop' }).getByRole('button', { name: 'Delete stop' })
+      const ed = page.getByRole('dialog', { name: 'Edit stop' })
+      const del = ed.getByRole('button', { name: 'Delete stop' })
       await del.waitFor()
-      assert(!(await del.textContent()).trim() || (await del.locator('.hide-xs').isHidden()), 'the button is not icon-only at 320 px')
+      // Slice 09: a quiet text button that says what it does (no longer icon-only), with the footer on one line.
+      assert((await del.innerText()).trim() === 'Delete stop', `the button reads "${(await del.innerText()).trim()}" at 320 px`)
+      const foot = await ed.locator('.ef-row button').evaluateAll(els => els.map(e => [Math.round(e.getBoundingClientRect().top), e.scrollWidth <= e.clientWidth + 1, Math.round(e.getBoundingClientRect().height)]))
+      assert(foot.every(([top, fits, h]) => top === foot[0][0] && fits && h >= 44), `the footer at 320 px: ${JSON.stringify(foot)}`)
+      await del.click()
+      const again = ed.getByRole('button', { name: 'Tap again to delete' })
+      await again.waitFor()
+      const fits = await again.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth)
+      assert(fits, '"Tap again to delete" does not fit at 320 px')
+      await page.waitForTimeout(450)
+      await again.click()
+      await toastWith(page, 'Stop deleted')
     })
   })
 
@@ -913,8 +925,11 @@ try {
   await check('Version: Delete under "Noel & şehir" removes thu31-after from that version only', () =>
     withBerlin(browser, 'calm', async ({ page }) => {
       const ed = await openEditor(page, AFTER)
-      page.once('dialog', d => void d.accept())
+      // Slice 09: two taps, and the second step names the version it deletes from.
       await ed.getByRole('button', { name: 'Delete stop' }).click()
+      await ed.getByText('Delete from the Noel & şehir version?', { exact: true }).waitFor()
+      await page.waitForTimeout(450)
+      await ed.getByRole('button', { name: 'Tap again to delete' }).click()
       await toastWith(page, 'Stop deleted')
       const now = await copiesOf(page, AFTER)
       assert(listsOf(now) === 'base thu31', `copies: ${listsOf(now)}`)

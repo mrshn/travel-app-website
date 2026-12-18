@@ -460,7 +460,11 @@ try {
       await editor.getByRole('button', { name: 'Save' }).click()
       await said('Test moved “Gelato at Giolitti” to Sat 10')
       await open(page, `plan?day=sat&edit=${id}`)
-      await page.getByRole('dialog', { name: 'Edit stop' }).getByRole('button', { name: 'Delete stop' }).click()
+      // Delete takes two taps (slice 09): "Delete stop", then "Tap again to delete" after the 400 ms guard.
+      editor = page.getByRole('dialog', { name: 'Edit stop' })
+      await editor.getByRole('button', { name: 'Delete stop' }).click()
+      await page.waitForTimeout(450)
+      await editor.getByRole('button', { name: 'Tap again to delete' }).click()
       await said('Test removed “Gelato at Giolitti”')
     })
 

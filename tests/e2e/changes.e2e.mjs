@@ -657,8 +657,10 @@ await test('P15 after Starting later, deleting the moved stop on its new day wit
     const editor = page.getByRole('dialog', { name: 'Edit stop' })
     await editor.waitFor({ timeout: 5000 })
     assert(await shownToast(page, 'Skipped 3 stops'), 'the Undo left before the delete')
-    page.once('dialog', d => d.accept())
+    // Delete takes two taps (slice 09): "Delete stop", then "Tap again to delete" after the 400 ms guard.
     await editor.getByRole('button', { name: 'Delete stop' }).click()
+    await sleep(450)
+    await editor.getByRole('button', { name: 'Tap again to delete' }).click()
     const t0 = Date.now()
     await until(async () => !(await savedTrip(page)).days.find(d => d.id === 'sat').stops.some(x => x.id === VATICAN), 'the delete did not happen')
     await until(async () => !(await shownToast(page, 'Skipped 3 stops')), 'the Undo is still on screen after its moved stop was deleted', 2500)

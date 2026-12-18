@@ -21,7 +21,7 @@ public log: what is done, what comes next, and where to pick it up again. Decisi
 
 ## Current position
 
-Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03, 10, 05 (and its polish), 13, 06. Also merged: 02b and 15. In progress: 09.
+Phase 5, final validation and the report. All 13 planned slices are merged, with 02b and 15. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03, 10, 05 (and its polish), 13, 06. 
 
 ## Phases
 
@@ -29,7 +29,7 @@ Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 0
 - [x] 1. Understand: 42 screens and states at 390 and 320 px, light and dark, both engines; seven tasks walked ([audit.md](audit.md))
 - [x] 2. Competitor research ([research.md](research.md)): 4 researchers and a writer, 125 sources
 - [x] 3. Debate and decide, area by area: 54 agents, then a reconciled plan challenged by a second model ([decisions.md](decisions.md))
-- [ ] 4. Build in slices (in progress)
+- [x] 4. Build in slices: 13 of 13 planned, plus 02b and 15
 - [ ] 5. Final validation and [REPORT.md](REPORT.md)
 
 ## Baseline (`main` at `ee91398`)
@@ -65,3 +65,4 @@ Each slice is one `--no-ff` merge on `main`: `git revert -m 1 <merge>` undoes it
 | 06 | During the trip, what you have done and booked is one glance away | `ux/06-bookings-more` | Merged after 3 of 3 judges; before the trip both screens are unchanged; unticking a done item offers Undo |
 | 02b | Now's Directions says where it goes (a follow-up on what a judge of 02 noticed) | `ux/02b-directions-says-where` | Merged after 3 of 3 judges; the label reads "To Pantheon" when Directions leads to the next stop |
 | 15 | Honest first and last screens (rank 15 of the plan, built because time remained) | `ux/15-honest-screens` | Merged after 3 of 3 judges; the 404, a trip still arriving, dead invite links and the loading screen each say where you are and offer one way forward |
+| 09 | The stop editor keeps the plan intact | `ux/09-stop-editor` | Merged after its revision was judged 3 of 3 (the first version, 1 of 3: a number pad on the Cost field, asked for by the plan, blocked free-text costs; restored) |
