@@ -234,7 +234,8 @@ const whereToMeet = computed(() => {
   const g = guide.value
   const t = target.value
   if (!g || !t || t.place) return false
-  return g.mode === 'at' ? !!meetLine.value : true
+  // At a stop, only when the line names the next one (already at the meeting point, there is nothing to find).
+  return g.mode === 'at' ? !!g.next && !!meetLine.value : true
 })
 /** Directions follow the instruction: to the stop the line names, else (it has no place) the stop you are at. */
 const dirStop = computed(() => {
@@ -374,7 +375,7 @@ const s = v.summary
                 <span v-if="todayMoney.home" class="small muted tnum">{{ todayMoney.home }} spent</span>
               </span>
             </NuxtLink>
-            <button class="btn mn-add" type="button" aria-label="Add a cost" @click="addCost">
+            <button class="btn sm mn-add" type="button" aria-label="Add a cost" @click="addCost">
               <AppIcon name="plus" size="sm" />Add
             </button>
           </div>
@@ -905,7 +906,7 @@ const s = v.summary
 .mn-l1 b { font-weight: 700; }
 .over { color: var(--warn); font-weight: 650; }
 /* Drawn at its full 44 px (it already had the touch area). */
-.mn-add { flex: none; min-height: 44px; padding: 0 14px; gap: 6px; }
+.mn-add { flex: none; min-height: 44px; }
 
 /*
  * Phrases joined by dots that wrap as wholes ("€37.00 today", "€134.50 left"): an amount never parts from its

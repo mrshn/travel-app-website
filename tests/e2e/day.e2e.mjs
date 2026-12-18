@@ -592,6 +592,19 @@ try {
       await check('no page errors (UX02, Fri 21:20)', () => noPageErrors(errors))
       await ctx.close()
     }
+    {
+      const { ctx, page, errors } = await scenario({ at: FRI('23:40') })
+      await check('UX02 at Fri 23:40 (at the crawl, nothing next) the hero shows the time left and no "Where to meet"', async () => {
+        const hero = page.locator('.hero')
+        const v = await voice(page)
+        assert(v.say === '1 h 50 min left', `hero reads "${v.say}"`)
+        assert(v.heroWord === null && v.sayColor === v.fg, `word ${v.heroWord}, colour ${v.sayColor}`)
+        assert(!(await hero.getByRole('button', { name: 'Where to meet' }).count()), '"Where to meet" at the meeting point')
+        assert(await hero.getByRole('button', { name: 'Done', exact: true }).count() === 1, 'no Done')
+        await noPageErrors(errors)
+      })
+      await ctx.close()
+    }
 
     // Reach (ruling 13): Done, Directions, Skip, Details and the Next card's leave line are above the tab bar, with
     // no scrolling, on a plain 390 x 844 phone and on installed iPhones (notch and home bar simulated, as costs C2).

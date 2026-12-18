@@ -9,7 +9,7 @@ const local = computed(() => zoned(now.value, props.timezone))
     <div v-if="previewing" class="pvbar" role="status">
       <AppIcon name="eye" size="sm" />
       <!-- A tap made while previewing is real: the bar says so, so it is never a surprise. -->
-      <span class="grow pv-t"><span class="nowrap">Preview · <b class="num">{{ fmtDate(local.date, 'short') }} {{ fmtClock(local.minutes) }}</b></span> <span class="nowrap">· marks are saved</span></span>
+      <span class="grow pv-t">Preview · <b class="num">{{ fmtDate(local.date, 'short') }} {{ fmtClock(local.minutes) }}</b> <span class="nowrap">· marks are saved</span></span>
       <button class="btn xs gold" type="button" @click="live">
         Back to live
       </button>
