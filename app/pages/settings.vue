@@ -2,6 +2,7 @@
 import type { Trip, TripProgress } from '#shared/types/trip'
 import { emptyProgress } from '#shared/utils/plan'
 import { mergeProgress } from '#shared/utils/sync'
+import { appInstalled } from '~/components/InstallCard.vue'
 
 const trips = useTrips()
 const store = useProgressStore()
@@ -145,6 +146,11 @@ function updateNow() {
   }, 10000)
 }
 
+// ---------- Install (slice 10) ----------
+// In the installed app the install steps have nothing left to say; the App version row stays in every mode.
+const installed = import.meta.client && appInstalled()
+const { value: howOpen, open: openHow, close: closeHow } = useQueryState('install')
+
 useHead({ title: 'Settings · Travels' })
 </script>
 
@@ -228,7 +234,7 @@ useHead({ title: 'Settings · Travels' })
       </div>
     </section>
 
-    <section class="card pad stack">
+    <section v-if="canUpdate || !installed" class="card pad stack">
       <h2 class="h3">
         Use it like an app
       </h2>
@@ -251,10 +257,21 @@ useHead({ title: 'Settings · Travels' })
           A new version also starts by itself the next time you fully close Travels and open it again.
         </p>
       </template>
-      <p class="small muted">
-        Add Travels to your home screen (Share → Add to Home Screen on iPhone, or the install prompt in Chrome). It then opens full screen and works offline; OpenStreetMap areas you've looked at stay saved for when you have no signal.
-      </p>
+      <template v-if="!installed">
+        <p class="small muted">
+          Add Travels to your Home Screen. It then opens full screen and works offline; OpenStreetMap areas you've looked at stay saved for when you have no signal.
+        </p>
+        <div>
+          <button v-if="$pwa?.showInstallPrompt && !$pwa?.isPWAInstalled" class="btn ghost" type="button" @click="$pwa?.install()">
+            <AppIcon name="download" size="sm" />Install
+          </button>
+          <button v-else class="btn ghost" type="button" @click="openHow('1')">
+            <AppIcon name="screen" size="sm" />How to add it
+          </button>
+        </div>
+      </template>
     </section>
+    <InstallSheet v-if="!installed" :open="howOpen === '1'" @close="closeHow()" />
   </div>
 </template>
 

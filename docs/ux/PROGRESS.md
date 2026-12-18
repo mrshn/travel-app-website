@@ -21,7 +21,7 @@ public log: what is done, what comes next, and where to pick it up again. Decisi
 
 ## Current position
 
-Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03. In progress: 13, 05, 10. Next: 06 and 09, after 13.
+Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03, 10. In progress: 13, 05. Next: 06 and 09, after 13.
 
 ## Phases
 
@@ -58,4 +58,5 @@ Each slice is one `--no-ff` merge on `main`: `git revert -m 1 <merge>` undoes it
 | 07 | Stop sheet: Directions and Edit under the thumb | `ux/07-stop-sheet` | Merged after 3 of 3 judges twice (before and after the ruling's added iPhone-inset check) |
 | 08 | The cost pad says what a tap does | `ux/08-cost-pad` | Merged after 3 of 3 judges; the At chip's unlink x is drawn 30 px (a 44 px chip pushed Other under the tab bar, C2). A polish pass on what all three judges noticed (the suggestion is the strongest outline again in light mode) was judged 3 of 3 and merged second |
 | 12 | SOS reads in the dark, and Take me home goes where you sleep | `ux/12-sos-home` | Merged after 3 of 3 judges; 112 card 2.46:1 to 6.6:1 in dark; Take me home checked to go to the pin, offline |
-| 03 | A calm update notice: no reload without a tap | `ux/03-calm-update` | Merged after 2 of 3 judges (the third asked to see the new Settings row, which no first-screen shot showed; captured and checked before the merge); five two-build e2e checks |
+| 03 | A calm update notice: no reload without a tap | `ux/03-calm-update` | Merged after 2 of 3 judges (the third asked to see the new Settings row, which no first-screen shot showed; captured and checked before the merge); five two-build e2e checks. The gate of a later merge then showed U5 depending on prerender timing (its build B kept one page's old revision); the test was fixed on the branch and merged second |
+| 10 | Install guidance on iPhone, and the installed app opens where you are | `ux/10-install-launch` | Merged after 3 of 3 judges; 13 new landing checks, including the installed launch staying on Home while Sign in again shows |

@@ -607,6 +607,203 @@ try {
     await ctxClose(d)
   }
 
+  // ---------- slice 10: install guidance, the installed app's launch and the app shortcuts (docs/ux/decisions.md) ----------
+  {
+    const LIVE_AT = '2026-10-09T16:40'
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'
+    const CARD_TEXT = 'Add Travels to your Home Screen. It opens full screen and works offline.'
+    const pathOf = page => new URL(page.url()).pathname
+    /** The Home Screen app on an iPhone (navigator.standalone), from the first script on. */
+    const installedApp = d => d.ctx.addInitScript(() => {
+      try {
+        Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true })
+      }
+      catch { /* read-only */ }
+    })
+    /** What sits just before and after the install card: "trips", "firsttrip", a section's heading, or a class. */
+    const around = page => page.evaluate(() => {
+      const card = document.querySelector('section.install')
+      const tag = el => !el ? null : el.classList.contains('firsttrip') ? 'firsttrip' : el.querySelector('.tcard') ? 'trips' : el.querySelector('h2')?.textContent.trim() ?? el.className
+      return { before: tag(card?.previousElementSibling), after: tag(card?.nextElementSibling) }
+    })
+    const sizes = loc => loc.evaluateAll(els => els.map((el) => {
+      const r = el.getBoundingClientRect()
+      return [el.textContent.trim(), Math.round(r.width), Math.round(r.height)]
+    }))
+
+    for (const dark of [false, true]) {
+      const d = await device({ dark })
+      await live(d.page, LIVE_AT)
+      await check(`I1 a phone browser's Home${dark ? ', dark' : ''}: the install card right after the trip list, with How and Not now (44 px, text at 4.5:1), no gold Install button, and Home stays Home with a live trip`, async () => {
+        await open(d.page)
+        const card = d.page.locator('section.install')
+        await card.waitFor()
+        assert(flat(await card.locator('.ic-t').innerText()) === CARD_TEXT, `card: ${flat(await card.innerText())}`)
+        const btns = await sizes(card.locator('button'))
+        assert(JSON.stringify(btns.map(b => b[0])) === '["How","Not now"]', `buttons: ${JSON.stringify(btns)}`)
+        assert(btns.every(([, w, h]) => w >= 44 && h >= 44), `under 44 px: ${JSON.stringify(btns)}`)
+        const where = await around(d.page)
+        assert(where.before === 'trips' && ['Notes & chats', 'actions'].includes(where.after), `card between ${JSON.stringify(where)}`)
+        const low = (await lowContrast(d.page)).filter(l => l.text.startsWith(CARD_TEXT.slice(0, 30)) || ['How', 'Not now'].includes(l.text))
+        assert(!low.length, `low contrast: ${JSON.stringify(low)}`)
+        assert(!(await d.page.getByRole('button', { name: /Install the app/ }).count()) && !(await d.page.locator('.actions .btn.gold').count()), 'the gold Install button is still there')
+        await sleep(1500)
+        assert(pathOf(d.page) === HOME_PATH, `a browser tab left Home for ${d.page.url()}`)
+        assert(await noSideScroll(d.page), `sideways scroll: ${JSON.stringify(await sideScroll(d.page))}`)
+        assert(!d.errors.length, d.errors.join(' / '))
+      })
+      await ctxClose(d)
+    }
+    {
+      const d = await device({ userAgent: IPHONE })
+      await check('I2 How opens the steps as a sheet: the storage line first, three steps for iPhone Safari, then the online and flight mode check; closing it keeps Home', async () => {
+        await open(d.page)
+        await d.page.locator('section.install').getByRole('button', { name: 'How', exact: true }).click()
+        const sheet = d.page.getByRole('dialog', { name: 'Add to Home Screen' })
+        await sheet.waitFor()
+        const text = flat(await sheet.innerText())
+        const order = [
+          'Signed in? Your trips come with you. Not signed in? The Home Screen app starts empty, so sign in or export a backup first.',
+          'Tap Share', 'the square with an arrow', 'On iOS 26 it can sit behind the ··· button.', 'Choose Add to Home Screen.', 'Open Travels from your Home Screen.',
+          'Then open Travels from the Home Screen once while online and check your trip is there, and once in flight mode.',
+        ]
+        const at = order.map(s => text.indexOf(s))
+        assert(at.every((i, k) => i >= 0 && (k === 0 || i > at[k - 1])), `sheet: ${text}`)
+        assert(await sheet.locator('ol li').count() === 3, 'not three steps')
+        assert(new URL(d.page.url()).searchParams.get('install') === '1', 'the sheet is not in the URL')
+        await sheet.getByRole('button', { name: 'Got it' }).click()
+        await until('the sheet closed', async () => !(await d.page.getByRole('dialog').count()))
+        assert(pathOf(d.page) === HOME_PATH && !new URL(d.page.url()).searchParams.has('install'), `after closing: ${d.page.url()}`)
+        assert(!d.errors.length, d.errors.join(' / '))
+      })
+      await ctxClose(d)
+    }
+    {
+      const d = await device({})
+      await check('I2 on another browser the sheet says to use the browser\'s menu', async () => {
+        await open(d.page, '?install=1')
+        const sheet = d.page.getByRole('dialog', { name: 'Add to Home Screen' })
+        await sheet.waitFor()
+        const text = flat(await sheet.innerText())
+        assert(text.includes('Use your browser\'s menu: Install app or Add to Home screen.') && !text.includes('Tap Share'), `sheet: ${text}`)
+      })
+      await check('I3 Not now hides the card on this device for good (travel:ui:install-hide:v1) and leaves the trips alone', async () => {
+        await open(d.page)
+        const before = JSON.stringify(await stored(d.page, 'travel:trips:v1'))
+        await d.page.locator('section.install').getByRole('button', { name: 'Not now' }).click()
+        await until('the card gone', async () => !(await d.page.locator('section.install').count()))
+        assert(await stored(d.page, 'travel:ui:install-hide:v1') === 1, `stored: ${await stored(d.page, 'travel:ui:install-hide:v1')}`)
+        assert(JSON.stringify(await stored(d.page, 'travel:trips:v1')) === before, 'the trips changed')
+        await open(d.page)
+        await d.page.locator('.tcard').first().waitFor()
+        assert(!(await d.page.locator('section.install').count()), 'the card is back after a reload')
+        assert(!d.errors.length, d.errors.join(' / '))
+      })
+      await ctxClose(d)
+    }
+    {
+      const d = await device({ trips: [] })
+      await check('I4 signed in with no trips: the install card directly under the first-trip card, above Notes', async () => {
+        await open(d.page)
+        await d.page.locator('section.install').waitFor()
+        await d.page.getByRole('heading', { name: 'Notes & chats' }).waitFor()
+        const where = await around(d.page)
+        assert(where.before === 'firsttrip' && where.after === 'Notes & chats', `card between ${JSON.stringify(where)}`)
+      })
+      await ctxClose(d)
+    }
+    {
+      const d = await device({})
+      await installedApp(d)
+      await live(d.page, LIVE_AT)
+      await check('I5 installed: the first Home of a session with one live trip opens its Now in place of Home; All trips then shows Home for the rest of the session', async () => {
+        await open(d.page)
+        await until('the live trip\'s Now', () => pathOf(d.page).endsWith(`/trips/${TRIP}/now`))
+        assert(!(await d.page.evaluate(() => history.state?.back)), 'Home stayed in the history (not replaced)')
+        await d.page.getByRole('link', { name: 'All trips' }).first().click()
+        await until('Home', () => pathOf(d.page) === HOME_PATH)
+        await d.page.locator('.tcard').first().waitFor()
+        await sleep(1200)
+        assert(pathOf(d.page) === HOME_PATH, `left Home again for ${d.page.url()}`)
+        assert(!(await d.page.locator('section.install').count()), 'the install card shows in the installed app')
+        await open(d.page)
+        await d.page.locator('.tcard').first().waitFor()
+        await sleep(1200)
+        assert(pathOf(d.page) === HOME_PATH, `a reload in the same session left Home for ${d.page.url()}`)
+        assert(!d.errors.length, d.errors.join(' / '))
+      })
+      await check('I5 installed: Settings has no install steps', async () => {
+        await open(d.page, 'settings')
+        const text = flat(await d.page.locator('.appsettings').innerText())
+        assert(!text.includes('Add Travels to your Home Screen') && !(await d.page.getByRole('button', { name: 'How to add it' }).count()), `settings: ${text.slice(-300)}`)
+      })
+      await ctxClose(d)
+    }
+    {
+      const d = await device({})
+      await installedApp(d)
+      await live(d.page, LIVE_AT)
+      await d.ctx.addInitScript(() => {
+        try {
+          localStorage.setItem('travel:cloud:on', 'true')
+        }
+        catch { /* storage refused */ }
+      })
+      await check('I6 installed, with "Sign in again" on Home: the launch stays on Home, so the warning is seen', async () => {
+        await open(d.page)
+        await d.page.locator('.again').waitFor({ timeout: 15000 })
+        await sleep(1500)
+        assert(pathOf(d.page) === HOME_PATH, `left Home for ${d.page.url()}`)
+        assert(await d.page.locator('.again').isVisible() && await d.page.locator('.tcard').count(), 'no warning or no trips')
+        console.log('    (installed launch with signInAgain shown: stayed on Home)')
+        assert(!d.errors.length, d.errors.join(' / '))
+      })
+      await ctxClose(d)
+    }
+    {
+      const d = await device({})
+      await live(d.page, LIVE_AT)
+      await check('S1 the "Add a cost" shortcut (/?go=cost) opens the live trip\'s Costs with the pad open, and "Now" (/?go=now) its Now', async () => {
+        await open(d.page, '?go=cost')
+        await until('the live trip\'s Costs', () => pathOf(d.page).endsWith(`/trips/${TRIP}/costs`) && new URL(d.page.url()).searchParams.get('cost') === 'new')
+        await d.page.locator('.padcard').waitFor()
+        await open(d.page, '?go=now')
+        await until('the live trip\'s Now', () => pathOf(d.page).endsWith(`/trips/${TRIP}/now`))
+        assert(!d.errors.length, d.errors.join(' / '))
+      })
+      await ctxClose(d)
+    }
+    {
+      const d = await device({})
+      await live(d.page, '2026-10-01T10:00')
+      await check('S2 before the trip, /?go=now opens the next upcoming trip\'s Now', async () => {
+        await open(d.page, '?go=now')
+        await until('the upcoming trip\'s Now', () => pathOf(d.page).endsWith(`/trips/${TRIP}/now`))
+      })
+      await ctxClose(d)
+    }
+    {
+      const d = await device({ trips: [] })
+      await check('S2 with no trips, /?go=cost keeps Home and drops the query', async () => {
+        await open(d.page, '?go=cost')
+        await d.page.locator('.firsttrip').waitFor()
+        await until('the query dropped', () => !new URL(d.page.url()).searchParams.has('go'))
+        assert(pathOf(d.page) === HOME_PATH, `went to ${d.page.url()}`)
+      })
+      await ctxClose(d)
+    }
+    if (srv) {
+      await check('S3 the built manifest has the shortcuts "Now" and "Add a cost" under the app\'s base, and no id; the page names the Home Screen app "Travels"', async () => {
+        const man = JSON.parse(readFileSync(join(ROOT, '.output/public/manifest.webmanifest'), 'utf8'))
+        const sc = (man.shortcuts ?? []).map(s => [s.name, s.url])
+        assert(JSON.stringify(sc) === JSON.stringify([['Now', `${HOME_PATH}?go=now`], ['Add a cost', `${HOME_PATH}?go=cost`]]), `shortcuts: ${JSON.stringify(sc)}`)
+        assert(!('id' in man), `manifest id: ${man.id}`)
+        const html = readFileSync(join(ROOT, '.output/public/index.html'), 'utf8')
+        assert(/<meta name="apple-mobile-web-app-title" content="Travels">/.test(html), 'no apple-mobile-web-app-title')
+      })
+    }
+  }
+
   // ---------- D39: what Settings says about your data ----------
   {
     const d = await device({})
@@ -628,7 +825,7 @@ try {
 
   // ---------- copy ----------
   await check('no em dash in the files of this package; the page head reads "Travels: your trip, live" and keeps noindex', async () => {
-    const files = ['app/pages/index.vue', 'app/components/LandingPage.vue', 'app/components/AccountCard.vue', 'app/pages/settings.vue', 'app/app.config.ts', 'nuxt.config.ts', 'tests/e2e/landing.e2e.mjs']
+    const files = ['app/pages/index.vue', 'app/components/InstallCard.vue', 'app/components/InstallSheet.vue', 'app/components/LandingPage.vue', 'app/components/AccountCard.vue', 'app/pages/settings.vue', 'app/app.config.ts', 'nuxt.config.ts', 'tests/e2e/landing.e2e.mjs']
     const bad = files.filter(f => readFileSync(join(ROOT, f), 'utf8').includes(EM_DASH))
     assert(!bad.length, `em dash in ${bad.join(', ')}`)
     const cfg = readFileSync(join(ROOT, 'nuxt.config.ts'), 'utf8')
