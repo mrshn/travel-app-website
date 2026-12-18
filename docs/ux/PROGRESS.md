@@ -21,7 +21,8 @@ public log: what is done, what comes next, and where to pick it up again. Decisi
 
 ## Current position
 
-Phase 5, final validation and the report. All 13 planned slices are merged, with 02b and 15. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03, 10, 05 (and its polish), 13, 06. 
+Done. All 13 planned slices are merged and live, with 02b and 15; the final full gate on `main` (`8faf149`) passed
+with only landing's two checks that failed before the run. The write-up is [REPORT.md](REPORT.md).
 
 ## Phases
 
@@ -30,7 +31,7 @@ Phase 5, final validation and the report. All 13 planned slices are merged, with
 - [x] 2. Competitor research ([research.md](research.md)): 4 researchers and a writer, 125 sources
 - [x] 3. Debate and decide, area by area: 54 agents, then a reconciled plan challenged by a second model ([decisions.md](decisions.md))
 - [x] 4. Build in slices: 13 of 13 planned, plus 02b and 15
-- [ ] 5. Final validation and [REPORT.md](REPORT.md)
+- [x] 5. Final validation and [REPORT.md](REPORT.md)
 
 ## Baseline (`main` at `ee91398`)
 

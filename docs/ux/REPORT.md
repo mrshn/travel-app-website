@@ -7,20 +7,23 @@ then merged to `main` and deployed. The reasoning behind each change, and every 
 [decisions.md](decisions.md); the audit that found the problems is in [audit.md](audit.md), and the research in
 [research.md](research.md).
 
-> **Status, 18 Dec 08:30 CET: almost done.** Fourteen slices are live. The last planned one, 09 (the stop editor), is
-> in its revision after its judges caught a keyboard problem; this report is updated once it is settled.
+> **The run ended on 18 Dec at about 08:50 CET.** All 13 planned slices are live, with two more (02b and 15). The
+> final full gate on `main` passed: 481 unit tests, typecheck and both builds clean, and 755 of 757 end-to-end checks,
+> the two failures being landing checks that already failed before tonight (641 of 643 then).
 
 ## In short
 
-- **Fourteen slices are live** on travela-emre.firebaseapp.com, each approved by fresh judges and gated on `main`:
-  12 of the 13 planned (01 to 08, 10 to 13), plus 15 and 02b, which were built because time remained. Polish passes
+- **Fifteen slices are live** on travela-emre.firebaseapp.com, each approved by fresh judges and gated on `main`:
+  all 13 planned (01 to 13), plus 15 and 02b, which were built because time remained. Polish passes
   on 08 and 05 followed what all their judges noticed.
 - **Two data bugs are fixed.** Editing a stop under a plan version no longer overwrites that version with the base
   plan (11), and an Undo can no longer bring back a deleted stop or overwrite a newer or synced edit (04).
 - **Now gives one instruction**, in words and one colour shared by the hero and the Next card; Directions goes where
   the sentence says and says so (02, 02b); the next step and "Plans changed?" fit above the tab bar (05).
 - **What you reach for is under the thumb**: the stop sheet's Directions and Edit (07), the way home on SOS (12),
-  Running late's apply button (05), Bookings on More during the trip (06).
+  Running late's apply button (05) and Bookings on More during the trip (06).
+- **The stop editor keeps the plan intact** (09): moving the start keeps the stop's length, Delete takes a deliberate
+  second tap instead of the browser's dialog, and a stray tap never drops what you typed.
 - **The app no longer reloads itself** when a new version arrives (03): you choose when, in Settings.
 - **Installing on the iPhone is explained**, and the installed app opens on the live trip (10).
 - **Offline is said in words** that stay true, without counts the app cannot know (13), and every error, loading and
@@ -256,6 +259,24 @@ script of its own and nothing fetched from elsewhere.
 **Proof.** Five new landing checks, including the loading screen in dark and light with the app's scripts held back,
 and the 404 and the dead links landing on Home. Judges: 3 of 3 better.
 
+### 09. The stop editor keeps the plan intact (`8faf149`)
+
+**Why.** Moving a stop's start silently changed its length (lunch lost 30 minutes in the audit), an error showed far
+from the field that caused it, deleting went through the browser's own dialog with no way back, and a stray tap
+outside the editor dropped everything typed.
+
+**What changed.** Moving Starts moves Ends by the same amount, with a live duration line ("1 h 15 min"), unless that
+would cross the 05:00 day boundary. "The end is before the start." sits under Ends. Delete is a quiet "Delete stop" in
+the footer that needs a second tap within 4 seconds (a double tap never deletes), and an armed Delete has Keep. A tap
+outside, a swipe down, Escape or the × asks "Discard your changes?" before dropping anything typed; the sheet springs
+back. After Save, the changed stop is shown and outlined on Plan, and an offline save says it is kept on this phone.
+
+**Proof.** New checks in the ui suite (the kept length, the two-tap delete with no dialog, the discard question, the
+swipe that springs back) and the places and group delete paths updated on purpose for the two-tap delete. The first
+version was judged better by one judge of three: all three caught that a number pad on the Cost field (asked for by
+the plan) made "€12", "Free" or "~€15–25" impossible to type and stopped a typed price from reaching the cost pad. The
+revision keeps Cost as free text; judges: 3 of 3 better.
+
 ## Before and after
 
 Each image is the app before tonight (tag `pre-ux-overhaul`) beside `main` after it, in Playwright's WebKit at 390 px
@@ -302,6 +323,10 @@ and dark, in WebKit and Chromium, were what its judges saw.
 
 ![Settings shows whether Travels is up to date, and updating waits for your tap (03; new, so there is no before)](screenshots/app-version-light.webp)
 
+**The stop editor: Ends follows Starts with a live duration, the Day select reads as a field, and Delete is a quiet two-tap button (09)**
+
+![The stop editor: Ends follows Starts with a live duration, the Day select reads as a field, and Delete is a quiet two-tap button (09)](screenshots/stop-editor-light.webp)
+
 **An unknown page in the app's own look and theme (15)**
 
 ![An unknown page in the app's own look and theme (15)](screenshots/page-404-dark.webp)
@@ -331,9 +356,8 @@ Every area's design debate had three competing designs; the turned-down ones, an
 
 ## Not merged
 
-**09, the stop editor**, is being revised: its first version was judged better by one judge of three. All three
-noticed that a number pad on the Cost field (asked for by the plan) made costs such as "€12", "Free" or "~€15–25"
-impossible to type, and stopped a typed price from feeding the cost pad. The revision restores free text.
+Nothing that was built is left unmerged: every slice that reached its judges was approved and merged, 09 after one
+revision. No slice was dropped.
 
 **Not built tonight**, from the ranked list in [decisions.md](decisions.md#ranked-work):
 
@@ -376,6 +400,10 @@ repository.
   forbids inline scripts would need to allow it.
 - **The first deploy of the calm update**: a phone still running the old version switches once more the old way.
   Close the installed app and open it again once (see the four things above).
+- **Mid-trip Bookings lists what is done first** (06), so an item still to book for today (the sample trip's Friday dinner
+  at Armando) sits below the Done group; a judge suggested lifting anything due today above it.
+- **Browser Back and the iOS edge swipe are not intercepted in the stop editor** (09): only a tap outside, a swipe
+  down, Escape and the × ask before dropping typed changes.
 - **Screenshots come from Playwright's WebKit, not Safari on an iPhone**; see the checklist below.
 
 ## Check on the iPhone
@@ -431,11 +459,13 @@ git push origin main                # deploys
 | 05 | `ef4742a` (the polish), then `3d033b4` (before 02 and 04) |
 | 13 | `df7b62a` |
 | 06 | `97508ca` (before 13 and 04) |
-| 02b | `e03d10b` (before 02) |
-| 15 | `78365f0` (before 13) |
+| 02b | `e03d10b` (before 02 and 05) |
+| 15 | `78365f0` (before 13, 10 and 03) |
+| 09 | `8faf149` (before 07, 11, 12 and 13) |
 
-A merge also carries that slice's row in PROGRESS.md, so reverting it removes the row too. Slices built on top of
-another (05 on 02 and 04, 06 on 13, 10 on 03) should be reverted before the slice they build on.
+A merge also carries that slice's row in PROGRESS.md, so reverting it removes the row too. A slice built on top of
+another is reverted before the slice it builds on, as the table notes; reverting in the reverse of the table's order
+always works.
 
 To return the app to how it was before tonight without rewriting history (the docs stay):
 
@@ -487,8 +517,14 @@ git push origin main
 - **What the gates caught.** The full gate on `main` found a regression a slice's own suites missed (02: the hero
   title's touch area under the progress bar), which was fixed and judged again before it shipped. Two builders
   reported "blocked" only because leftover test processes held fixed ports; their suites were rerun alone and passed,
-  and the run's test lock was hardened.
+  and the run's test lock was hardened. The judges also caught a flaw in the plan itself: slice 09, built as
+  specified, put a number pad on the free-text Cost field; it was revised before it shipped.
 - **Deviations.** The designer meant for the hardest calls (Fable) was out of quota for part of the night, so the
   reconciliation and the rulings ran on Opus at maximum effort. Slices 01, 03, 07 and 08 started before the
   challenge was ruled on; 03 and 07 were then revised and judged again. Details:
   [decisions.md](decisions.md#how-this-was-decided-process-and-choices-taken-without-the-owner).
+- **In numbers.** 21 builder runs and 63 judge verdicts for the slices, after 54 agents in the design debate, 5 in
+  research and 2 walking the tasks. 19 merges on `main` since `pre-ux-overhaul` (15 slices, two polish passes,
+  slice 02's fix and slice 03's test fix). Every push of `main` came after a full gate on `main`: 16 in all, two of
+  which stopped a push (slice 02's touch area, and slice 03's test that depended on prerender timing). The app's code
+  changed in 47 files (about 4,900 lines added and 480 removed, tests included).
