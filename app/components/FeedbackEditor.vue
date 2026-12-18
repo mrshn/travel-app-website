@@ -1,12 +1,38 @@
 <script setup lang="ts">
 import { useDebounceFn } from '@vueuse/core'
 
-const props = defineProps<{ stopId: string, title?: string }>()
+const props = defineProps<{
+  stopId: string
+  title?: string
+  /** A planned stop (not done, not skipped, not over): "How was it?" may wait folded to one line. */
+  foldable?: boolean
+}>()
 const v = useTripView()
 const photos = usePhotos()
 const cloud = useCloud()
 
 const fb = computed(() => v.progress.value.feedback[props.stopId])
+
+/**
+ * The fold: one line on a planned stop with nothing rated, tagged, written or photographed yet. Feedback of any kind
+ * shows it open, and once open it stays open for this stop, whatever happens (an Undo of Done, say), so a note being
+ * typed is never taken away; a different stop starts afresh.
+ */
+const hasFeedback = computed(() => {
+  const f = fb.value
+  return !!(f && (f.rating || f.tags?.length || f.note || f.photos?.length))
+})
+const unfolded = ref(false)
+watch(() => [props.stopId, !props.foldable || hasFeedback.value] as const, ([id, show], prev) => {
+  if (prev && prev[0] !== id) unfolded.value = show
+  else if (show) unfolded.value = true
+}, { immediate: true })
+const heading = ref<HTMLElement | null>(null)
+async function unfold() {
+  unfolded.value = true
+  await nextTick()
+  heading.value?.focus({ preventScroll: true })
+}
 
 const busy = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -94,51 +120,75 @@ const ratingWords = ['', 'Not for me', 'Meh', 'Good', 'Great', 'Unforgettable']
 
 <template>
   <section class="fb" aria-label="Your feedback">
-    <div class="row between">
-      <h3 class="h3">
-        How was it?
-      </h3>
-      <span v-if="fb?.updatedAt" class="tiny muted">Saved</span>
-    </div>
-    <div class="rate">
-      <StarRating v-model="rating" />
-      <span class="word">{{ rating ? ratingWords[rating] : 'Tap to rate' }}</span>
-    </div>
-    <div class="tags" role="group" aria-label="Tags">
-      <button
-        v-for="t in FEEDBACK_TAGS"
-        :key="t"
-        type="button"
-        class="chip"
-        :aria-pressed="fb?.tags?.includes(t) ?? false"
-        @click="toggleTag(t)"
-      >
-        {{ t }}
+    <h3 v-if="!unfolded" class="h3 fold-h">
+      <button type="button" class="fold" aria-expanded="false" @click="unfold">
+        <span class="fold-t">How was it?</span> <span class="fold-hint">Rate it after you've been</span>
+        <AppIcon name="chevr" size="sm" class="fold-go" />
       </button>
-    </div>
-    <label class="field">
-      <span>Notes</span>
-      <textarea v-model="note" class="textarea" rows="3" placeholder="What stood out? Who did you meet? A tip for next time…" @input="typedNote" @blur="saveNote" />
-    </label>
-    <div class="photos">
-      <span class="label">Photos</span>
-      <div class="pgrid">
-        <PhotoThumb v-for="p in fb?.photos ?? []" :key="p" :id="p" removable @remove="removePhoto(p)" />
-        <label class="add" :class="{ busy }">
-          <input ref="fileInput" class="sr-only" type="file" accept="image/*" multiple @change="addPhotos">
-          <AppIcon :name="busy ? 'hourglass' : 'camera'" />
-          <span>{{ busy ? 'Saving…' : 'Add' }}</span>
-        </label>
+    </h3>
+    <template v-else>
+      <div class="row between">
+        <h3 ref="heading" class="h3" tabindex="-1">
+          How was it?
+        </h3>
+        <span v-if="fb?.updatedAt" class="tiny muted">Saved</span>
       </div>
-      <p class="tiny muted photo-line">
-        {{ photoLine }}
-      </p>
-    </div>
+      <div class="rate">
+        <StarRating v-model="rating" />
+        <span class="word">{{ rating ? ratingWords[rating] : 'Tap to rate' }}</span>
+      </div>
+      <div class="tags" role="group" aria-label="Tags">
+        <button
+          v-for="t in FEEDBACK_TAGS"
+          :key="t"
+          type="button"
+          class="chip"
+          :aria-pressed="fb?.tags?.includes(t) ?? false"
+          @click="toggleTag(t)"
+        >
+          {{ t }}
+        </button>
+      </div>
+      <label class="field">
+        <span>Notes</span>
+        <textarea v-model="note" class="textarea" rows="3" placeholder="What stood out? Who did you meet? A tip for next time…" @input="typedNote" @blur="saveNote" />
+      </label>
+      <div class="photos">
+        <span class="label">Photos</span>
+        <div class="pgrid">
+          <PhotoThumb v-for="p in fb?.photos ?? []" :key="p" :id="p" removable @remove="removePhoto(p)" />
+          <label class="add" :class="{ busy }">
+            <input ref="fileInput" class="sr-only" type="file" accept="image/*" multiple @change="addPhotos">
+            <AppIcon :name="busy ? 'hourglass' : 'camera'" />
+            <span>{{ busy ? 'Saving…' : 'Add' }}</span>
+          </label>
+        </div>
+        <p class="tiny muted photo-line">
+          {{ photoLine }}
+        </p>
+      </div>
+    </template>
   </section>
 </template>
 
 <style scoped>
 .fb { display: flex; flex-direction: column; gap: 14px; }
+.h3[tabindex="-1"]:focus { outline: none; }
+/* Folded: one 44 px line that opens on a tap, the hint giving way before anything wraps. */
+.fold-h { margin: 0 -8px; }
+.fold {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 8px;
+  border: 0; border-radius: 10px; background: none; color: var(--fg); font: inherit; text-align: left;
+  transition: background .15s ease;
+}
+.fold:active { background: var(--surface-2); }
+@media (hover: hover) { .fold:hover { background: var(--surface-2); } }
+.fold:focus-visible { outline-offset: 0; }
+.fold-t { flex: none; }
+.fold-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; color: var(--fg-2); }
+.fold-go { flex: none; margin-left: auto; color: var(--fg-2); }
+@media (max-width: 359px) { .fold-hint { font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { .fold { transition: none; } }
 .rate { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .word { font-weight: 650; color: var(--fg-2); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }

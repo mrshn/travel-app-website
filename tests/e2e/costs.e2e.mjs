@@ -795,6 +795,8 @@ await test('Stop sheet: ticks through markStop, no "Spent here", stamp lines, an
     const { page } = ph
     const sh = sheetOf(page, 'Pantheon')
     await sh.waitFor()
+    // Pantheon is still to come and untouched, so "How was it?" waits folded to one line: a tap opens it.
+    await sh.getByRole('button', { name: 'How was it? Rate it after you\'ve been' }).click()
     const said = await textOf(sh)
     assert(!said.includes('Spent here'), 'Spent here is still there')
     assert(said.includes('Photos stay on this phone until you sign in.'), 'no signed-out photo line')

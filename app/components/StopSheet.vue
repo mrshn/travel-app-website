@@ -16,6 +16,8 @@ const hit = computed(() => (sheet.value.value ? v.locate(sheet.value.value) : nu
 const stop = computed(() => hit.value?.stop)
 const state = computed(() => hit.value?.state ?? 'upcoming')
 const day = computed(() => hit.value?.plan.view.day)
+/** Not done, not skipped and not over yet: its "How was it?" can wait folded (FeedbackEditor). */
+const planned = computed(() => state.value === 'upcoming' || state.value === 'next' || state.value === 'now')
 const tod = computed(() => (stop.value ? todFor(stop.value.start, stop.value.tod) : 'day'))
 const booking = computed(() => {
   const id = stop.value?.bookingId
@@ -222,25 +224,31 @@ function edit() {
         </div>
 
         <hr class="divider">
-        <FeedbackEditor :stop-id="stop.id" />
+        <FeedbackEditor :stop-id="stop.id" :foldable="planned" />
         <hr class="divider">
 
         <StopShare :stop="stop" />
-
-        <div v-if="v.canEdit.value" class="row wrap">
-          <button class="btn ghost sm" type="button" @click="edit">
-            <AppIcon name="edit" size="sm" />Edit stop
-          </button>
-        </div>
       </div>
+    </template>
+
+    <!-- Directions and Edit stop under the thumb, above the home indicator, however far down the sheet you are. -->
+    <template v-if="stop && day && (stop.place || v.canEdit.value)" #footer>
+      <a v-if="stop.place" class="btn primary foot-btn go" :href="directionsUrl(stop.place, walkMode)" target="_blank" rel="noopener">
+        <AppIcon name="navigate" />Directions
+      </a>
+      <button v-if="v.canEdit.value" class="btn foot-btn edit" type="button" @click="edit">
+        <AppIcon name="edit" />Edit stop
+      </button>
     </template>
   </BottomSheet>
 </template>
 
 <style scoped>
-.hero { height: 220px; display: flex; align-items: flex-end; }
-@media (min-width: 900px) { .hero { height: 240px; } }
-.hero-in { padding: 16px 18px 16px; display: flex; flex-direction: column; gap: 6px; width: 100%; }
+/* A short picture, so the facts and Costs here fit the first screen above the footer. It grows for a long title
+   rather than cut it, and the text keeps clear of the × in its top right corner. */
+.hero { min-height: 140px; display: flex; align-items: flex-end; }
+@media (min-width: 900px) { .hero { min-height: 240px; } }
+.hero-in { padding: 16px 58px 16px 18px; display: flex; flex-direction: column; gap: 6px; width: 100%; }
 /* Below the sheet's 30 px drag strip, so the whole 44 px touch area can be tapped. */
 .close { position: absolute; top: 34px; right: 14px; }
 .opt { font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--on-art-2); }
@@ -275,4 +283,10 @@ function edit() {
 .lk + .lk { border-top: 1px solid var(--line); }
 .lk:hover { background: var(--surface-2); }
 .lk .i { color: var(--accent); }
+/* The footer: 48 px tall, Directions taking the room and Edit stop beside it, one line each down to 320 px. */
+.foot-btn { min-height: 48px; padding: 0 16px; font-size: 16px; border-radius: 14px; }
+.go { flex: 1 1 auto; }
+.edit { flex: 0 0 auto; border-color: var(--line); }
+.edit:only-child { flex: 1 1 auto; }
+@media (max-width: 359px) { .foot-btn { padding: 0 12px; } }
 </style>
