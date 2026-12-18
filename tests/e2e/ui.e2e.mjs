@@ -780,8 +780,11 @@ async function lunchEditor(page) {
   await ed.waitFor()
   return ed
 }
+/** Waits until a sheet has finished sliding in, so its box is where it rests. */
+const settled = sheet => until(() => sheet.evaluate(el => getComputedStyle(el).transform === 'none' && !el.closest('.sheet-enter-active')), 'the sheet did not settle')
 /** Drags a sheet's top strip down by `dy` px (its grab bar, not the ×), as a finger would. */
 async function dragDown(page, sheet, dy) {
+  await settled(sheet)
   const box = await sheet.locator('.handle').boundingBox()
   const x = box.x + box.width / 2
   const y = box.y + 8
@@ -797,7 +800,7 @@ await test('E1 the stop editor: moving Starts 30 min later moves Ends too, the d
     const ed = await lunchEditor(page)
     const [start, end] = [ed.getByLabel('Starts'), ed.getByLabel(/^Ends/)]
     assert(await start.inputValue() === '13:15' && await end.inputValue() === '14:30', 'not the stored times')
-    const line = ed.locator('.tline').first()
+    const line = ed.locator('.tline.dur')
     assert(flat(await line.innerText()) === '1 h 15 min', `duration: ${await line.innerText()}`)
     assert(!(await ed.getByText('Times before 05:00').count()), 'the 05:00 hint shows at 13:15')
     await start.fill('13:45')
@@ -814,7 +817,8 @@ await test('E1 the stop editor: moving Starts 30 min later moves Ends too, the d
     const [eb, rb] = [await end.boundingBox(), await err.boundingBox()]
     assert(rb.y >= eb.y + eb.height - 1 && rb.y - (eb.y + eb.height) < 24 && Math.abs(rb.x - eb.x) < 4, `the error is not under Ends: ${JSON.stringify({ eb, rb })}`)
     assert(await end.getAttribute('aria-invalid') === 'true', 'Ends is not marked invalid')
-    await ed.getByRole('button', { name: 'Save', exact: true }).click()
+    // Save is aria-disabled but still takes the tap (Playwright treats aria-disabled as not actionable, hence force).
+    await ed.getByRole('button', { name: 'Save', exact: true }).click({ force: true })
     await until(() => page.evaluate(() => document.activeElement?.getAttribute('type') === 'time' && !document.activeElement.required), 'a tap on Save did not move focus to Ends')
     await until(async () => flat(await ed.locator('.ef [aria-live]').textContent()) === 'The end is before the start.', 'the reason was not announced')
     assert((await romeCopies(page, LUNCH_ID)).every(c => c.start === 795), 'a blocked Save wrote the stop')
@@ -828,7 +832,7 @@ await test('E1 a new stop at 10:00: no 05:00 hint, no duration line, every field
     await ed.waitFor()
     await ed.getByLabel('Starts').fill('10:00')
     assert(!(await ed.getByText('Times before 05:00').count()), 'the 05:00 hint shows at 10:00')
-    assert(!(await ed.locator('.tline').count()), 'a duration line with no end')
+    assert(!(await ed.locator('.tline.dur').count()), 'a duration line with no end')
     const sizes = await ed.locator('input:not([type="checkbox"]), select, textarea').evaluateAll(els => els.map(e => parseFloat(getComputedStyle(e).fontSize)))
     assert(sizes.every(px => px >= 16), `a field under 16 px: ${sizes}`)
     const [day, start] = [await ed.getByLabel('Day').boundingBox(), await ed.getByLabel('Starts').boundingBox()]
@@ -872,7 +876,7 @@ await test('E3 an unsaved edit survives a tap on the backdrop, Escape and the ×
     const ed = await lunchEditor(page)
     const what = ed.getByLabel('What')
     await what.fill('Lunch in Monti, Zia Rosetta')
-    const ask = ed.getByText('Discard your changes?', { exact: true })
+    const ask = ed.locator('.ef-line', { hasText: 'Discard your changes?' })
     for (const how of ['backdrop', 'Escape', '×']) {
       if (how === 'backdrop') await page.mouse.click(195, 6)
       else if (how === 'Escape') await page.keyboard.press('Escape')
@@ -901,9 +905,10 @@ await test('E4 a swipe down past 90 px with an unsaved edit, then Keep editing: 
   withDevice({}, async ({ page }) => {
     const ed = await lunchEditor(page)
     await ed.getByLabel('What').fill('Lunch at Ai Tre Scalini')
+    await settled(ed)
     const before = await ed.boundingBox()
     await dragDown(page, ed, 180)
-    await ed.getByText('Discard your changes?', { exact: true }).waitFor({ timeout: 3000 })
+    await ed.locator('.ef-line', { hasText: 'Discard your changes?' }).waitFor({ timeout: 3000 })
     await ed.getByRole('button', { name: 'Keep editing' }).click()
     await until(() => ed.evaluate(el => getComputedStyle(el).transform === 'none' && !el.style.transform), 'the sheet kept a transform')
     const after = await ed.boundingBox()

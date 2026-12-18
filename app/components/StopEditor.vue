@@ -517,8 +517,8 @@ function remove() {
             </p>
           </div>
         </div>
-        <p v-if="duration" class="tline small">
-          <AppIcon name="clock" size="sm" /><span class="num">{{ duration }}</span>
+        <p v-if="duration" class="tline dur small">
+          <AppIcon name="clock" size="sm" /><span class="tnum">{{ duration }}</span>
         </p>
         <p v-if="overlap" class="tline small">
           <AppIcon name="info" size="sm" /><span>{{ overlap }}</span>
@@ -664,7 +664,7 @@ function remove() {
 .bad { color: var(--bad); font-weight: 600; }
 
 /* The Day select: 48 px, as tall as the time fields, with its own chevron (WebKit ignores a native select's height). */
-.daysel { position: relative; display: block; }
+.daysel { position: relative; display: block; font-size: 16px; font-weight: 400; color: var(--fg); }
 .daysel .select { appearance: none; -webkit-appearance: none; height: 48px; min-height: 48px; padding: 0 40px 0 12px; line-height: 46px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .daysel-chev { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--fg-2); pointer-events: none; }
 
