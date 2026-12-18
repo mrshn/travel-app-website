@@ -7,18 +7,22 @@ then merged to `main` and deployed. The reasoning behind each change, and every 
 [decisions.md](decisions.md); the audit that found the problems is in [audit.md](audit.md), and the research in
 [research.md](research.md).
 
-> **Status, 18 Dec 05:05 CET: the run is still going.** Eight slices are live, five are being built or judged, and
+> **Status, 18 Dec 06:45 CET: the run is still going.** Twelve slices are live, three are being built or judged, and
 > this report is rewritten when the run ends. What is listed below is already on `main` and deployed.
 
 ## In short
 
-- **Eight slices are live**, each approved by fresh judges and gated on `main`: 01, 11, 02, 04, 07, 08, 12 and 03.
+- **Twelve slices are live**, each approved by fresh judges and gated on `main`: 01, 11, 02, 04, 07, 08, 12, 03, 10,
+  05 and 13, with polish passes on 08 and 05.
 - **Two data bugs are fixed.** Editing a stop under a plan version no longer overwrites that version with the base
   plan (11), and an Undo can no longer bring back a deleted stop or overwrite a newer or synced edit (04).
 - **Now gives one instruction**, in words and one colour shared by the hero and the Next card, with Directions going
-  where the sentence says (02).
-- **What you reach for is under the thumb**: the stop sheet's Directions and Edit (07), and the way home on SOS (12).
+  where the sentence says (02), and the next step and "Plans changed?" fit above the tab bar (05).
+- **What you reach for is under the thumb**: the stop sheet's Directions and Edit (07), the way home on SOS (12) and
+  Running late's apply button (05).
 - **The app no longer reloads itself** when a new version arrives (03): you choose when, in Settings.
+- **Installing on the iPhone is explained**, and the installed app opens on the live trip (10).
+- **Offline is said in words** that stay true, without counts the app cannot know (13).
 - **In sunlight**: opaque bars, stronger lines, press feedback and readable emergency colours (01, 12).
 
 **Before the trip, four things only you can do** (the reasons are in
@@ -108,7 +112,7 @@ planned stop you have not rated yet, and never folds while you are typing a note
 **Proof.** A new end-to-end check taps both footer buttons with an iPhone's notch and home bar simulated, at the top
 of the sheet and scrolled to its end. Judges: 3 of 3 better, before and after that check was added.
 
-### 08. The cost pad says what a tap does (`9ef9eb4`)
+### 08. The cost pad says what a tap does (`9ef9eb4`, polish `403e75e`)
 
 **Why.** Nothing on the pad said that tapping a category saves the cost. A coffee added from a walk's sheet got a
 gold "suggested" ring on Transport. The Stay icon looked disabled, and the unlink button on the "For" chip was small.
@@ -120,6 +124,10 @@ unlink button is 44 px and the quick picks are 40 px. What is saved and where it
 
 **Proof.** New and existing checks in the costs suite (51 of 51), including Other staying above the tab bar at 320
 and 390 px. Judges: 3 of 3 better.
+
+A polish pass then followed what all three judges noticed: in light mode the ready border was nearly as dark as the
+gold suggestion ring, so it now uses a lighter colour (still above 3:1) and the suggestion is the strongest outline
+again. Judges: 3 of 3 better.
 
 ### 12. SOS reads in the dark, and Take me home goes where you sleep (`8a8c9d6`)
 
@@ -135,7 +143,7 @@ warns when you change the address but not the pin. No geocoding, and nothing is 
 **Proof.** Six new end-to-end checks, including Berlin's SOS opened offline from a cold start with Take me home's link
 going to the pin. Judges: 3 of 3 better.
 
-### 03. A calm update notice: no reload without a tap (`cc2c671`)
+### 03. A calm update notice: no reload without a tap (`cc2c671`, test fix `f93264a`)
 
 **Why.** With `registerType: 'autoUpdate'`, a new version took over and reloaded the app by itself, which could
 happen mid-walk or with a cost half typed. Nuxt's hourly outdated-build check could also reload the page on the next
@@ -151,7 +159,59 @@ and reopen also starts the new version.
 page never reloads without the tap (through a sheet, tab switches, the app hidden and shown again, and 70 seconds of
 waiting), that the notice shows once at a calm moment, that offline a cold reopen still opens A, and that Update now
 loads B. Judges: 2 of 3 better. The third asked to see the new Settings row, which no first-screen screenshot showed;
-it was captured and checked before the merge.
+it was captured and checked before the merge. A later gate showed U5 depending on prerender timing: its
+build B re-revisioned only the pages sharing the home page's revision, so a page prerendered a millisecond later kept
+the old copy. The test now gives every page a new revision, as a real new build does; the app was unchanged.
+
+### 10. Install guidance on iPhone, and the installed app opens where you are (`b3ccd2b`)
+
+**Why.** There was no install guidance for an iPhone, where Safari offers no install prompt, and installing the wrong
+way loses trips: Safari and the Home Screen app keep separate storage. The installed app also opened on the trip list,
+one tap away from the live trip.
+
+**What changed.** On a phone in a browser, Home shows "Add Travels to your Home Screen. It opens full screen and works
+offline." with How and Not now (remembered on this device only). How opens a sheet that first says what happens to
+your trips (signed in, they come with you; not signed in, the Home Screen app starts empty, so sign in or export a
+backup first), then three steps for iPhone and iPad. The installed app opens straight on the live trip's Now, once per
+session, and never skips past a "Sign in again" warning. Android and desktop Chrome get two app shortcuts, Now and Add
+a cost. In the installed app, Settings no longer shows install steps.
+
+**Proof.** 13 new end-to-end checks, including the installed launch staying on Home while "Sign in again" shows, and
+the shortcuts landing on Now and on Costs with the pad open. Judges: 3 of 3 better.
+
+### 05. Now fits above the tab bar, and Plans changed is in reach (`3d033b4`, polish `ef4742a`)
+
+**Why.** At 16:40 on a 390 px phone, "Plans changed?" was cut off by the tab bar, a full-width sunset strip and every
+heads-up stacked above the guide pushed it down, and inside Plans changed the button that applies a step ("Move 7
+stops") needed a scroll to reach.
+
+**What changed.** The sunset joins the clock line ("16:40 in Rome · Sunset 18:38"); its strip returns only in the last
+45 minutes before sunset. Only the first heads-up shows, cut at two lines with a More that opens it in place, and the
+rest fold into "N more heads-ups"; the last-metro heads-up hides while Getting back says the same. "Plans changed?" is
+one row under the guide, and each step's apply button is pinned in the sheet's footer. Before the night stop, Getting
+back is one row that opens in place; during the night it is the full card with Take me home above the tab bar. The
+faster way into Running late waits until Running late itself is fixed (ruling 9).
+
+**Proof.** New checks hit Plans changed, the Next card, Take me home and the pinned "Move 7 stops" at their centres on
+390 × 844, with an iPhone's notch and home bar simulated, and on 393 × 852. Judges: 3 of 3 better.
+
+A polish pass then followed what all three judges noticed at 320 px: below 360 px a heads-up is cut only after three
+lines, so a practical rule such as "bag max 30×40×15 cm, no cloakroom" shows in full, and the sunset joins the clock
+line only within four hours of sunset. Judges: 3 of 3 better.
+
+### 13. Offline and sync said in words that stay true (`df7b62a`)
+
+**Why.** Offline was a small chip whose explanation lived in a hover tooltip, which an iPhone never shows, and a
+change made offline looked exactly like one that had reached your account.
+
+**What changed.** The Offline chip is a button: a tap says "You're offline. Your trip still works on this phone.", and
+when you are signed in with changes waiting, that they upload when you are back online. The first save of an offline
+spell adds a line under its message: "Saved on this phone." (and "It syncs when you're back online." when signed in).
+When you are signed in and online but changes have waited over a minute, or sync reports an error, a "Not synced"
+chip says so in words. No message shows a count, because the app cannot know one, and the sync code is only read.
+
+**Proof.** The offline end-to-end test now also opens SOS and Bookings offline, taps the chip, and checks that the
+saved line shows once per offline spell and again after reconnecting. Judges: 3 of 3 better.
 
 ## Before and after
 
@@ -230,7 +290,11 @@ git push origin main                # deploys
 | 07 | `1eae7d0` |
 | 08 | `9ef9eb4` |
 | 12 | `8a8c9d6` |
-| 03 | `cc2c671` |
+| 08 polish | `403e75e` (revert before 08's own merge) |
+| 03 | `f93264a` (the test fix), then `cc2c671` |
+| 10 | `b3ccd2b` (before 03) |
+| 05 | `ef4742a` (the polish), then `3d033b4` (before 02 and 04) |
+| 13 | `df7b62a` |
 
 A merge also carries that slice's row in PROGRESS.md, so reverting it removes the row too. Slices built on top of
 another (05 on 02 and 04, 06 on 13, 10 on 03) should be reverted before the slice they build on.
