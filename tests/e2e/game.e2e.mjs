@@ -756,15 +756,15 @@ try {
     await ctx.close()
   })
 
-  // Offline: the screens keep working, the header says so.
-  await run('Offline: More, Badges and Progress open, and the header shows Offline (icon only at 320 px)', async () => {
+  // Offline: the screens keep working, the header says so, the chip explains itself, the first save says where it went.
+  await run('Offline: More, Badges, Progress, SOS and Bookings open, and the header shows Offline (icon only at 320 px)', async () => {
     const { ctx, page, errors } = await device(browser, { width: 320 })
     await open(page, 'now')
     // Load each screen once while online (the dev server hands out pages on demand; the built app caches them).
-    for (const path of ['more', 'badges', 'progress', 'now']) await go(page, path)
+    for (const path of ['more', 'badges', 'progress', 'sos', 'bookings', 'now']) await go(page, path)
     await ctx.setOffline(true)
     await page.waitForTimeout(300)
-    for (const path of ['more', 'badges', 'progress']) {
+    for (const path of ['more', 'badges', 'progress', 'sos', 'bookings']) {
       await go(page, path)
       assert(await page.locator(`.shell.sec-${path}`).count(), `${path} did not open`)
       assert(await noSideScroll(page), `${path}: sideways scroll ${JSON.stringify(await sideScroll(page))}`)
@@ -777,6 +777,55 @@ try {
     assert((await chip.locator('svg').innerHTML()).includes('M3 3l18 18'), 'the Offline icon is not struck through')
     assert(!errors.length, `page errors: ${errors}`)
     await shot(page, 'offline-320')
+
+    // The chip is a button that says what offline means, in words that stay (no tooltip, no number).
+    const tag = await chip.evaluate(el => ({ tag: el.tagName, type: el.getAttribute('type'), title: el.getAttribute('title') }))
+    assert(tag.tag === 'BUTTON' && tag.type === 'button' && tag.title === null, JSON.stringify(tag))
+    // Its touch area grows up and down, and never reaches the invite button on its right.
+    const reach = await chip.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const a = getComputedStyle(el, '::after')
+      const m = new DOMMatrixReadOnly(a.transform === 'none' ? undefined : a.transform)
+      const left = r.left + Number.parseFloat(a.left) + m.e
+      const top = r.top + Number.parseFloat(a.top) + m.f
+      const next = el.nextElementSibling.getBoundingClientRect()
+      return { w: Number.parseFloat(a.width), h: Number.parseFloat(a.height), right: left + Number.parseFloat(a.width), top, nextLeft: next.left }
+    })
+    assert(reach.w >= 44 && reach.h >= 44 && reach.right <= reach.nextLeft, `touch area ${JSON.stringify(reach)}`)
+    await chip.click()
+    const said = page.locator('.toasts .toast:not(.toast-leave-active)', { hasText: 'You\'re offline.' }).last()
+    await said.waitFor()
+    assert((await said.locator('.txt').textContent()).trim() === 'You\'re offline. Your trip still works on this phone.', await said.textContent())
+    assert(!(await said.locator('.line').count()), 'the explanation carries the offline save line')
+    assert(!/\d/.test(await said.textContent()), 'a number in the offline explanation')
+    // A second tap shows it again rather than stacking a copy.
+    await chip.click()
+    await page.waitForTimeout(400)
+    assert(await page.locator('.toasts .toast:not(.toast-leave-active)', { hasText: 'You\'re offline.' }).count() === 1, 'the explanation stacked')
+
+    // The first save of the offline spell says it is kept on this phone, in its own line; the next one doesn't.
+    const tick = async () => {
+      const before = await page.locator('.toasts .toast', { hasText: 'Booked. One less thing.' }).count()
+      await page.locator('article.bk:not(.done) label.bk-check').first().click()
+      const t = page.locator('.toasts .toast', { hasText: 'Booked. One less thing.' }).nth(before)
+      await t.waitFor()
+      assert((await t.locator('.txt').textContent()).trim() === 'Booked. One less thing.', `text: ${await t.locator('.txt').textContent()}`)
+      return (await t.locator('.line').allTextContents()).map(x => x.trim())
+    }
+    let lines = await tick()
+    assert(lines.length === 1 && lines[0] === 'Saved on this phone.', `first offline save: ${JSON.stringify(lines)}`)
+    lines = await tick()
+    assert(!lines.length, `second offline save repeats the line: ${JSON.stringify(lines)}`)
+    // Back online the spell ends: the next offline spell says it once again.
+    await ctx.setOffline(false)
+    await page.waitForTimeout(300)
+    assert(!(await chip.count()), 'the Offline chip stays online')
+    await ctx.setOffline(true)
+    await page.waitForTimeout(300)
+    lines = await tick()
+    assert(lines.length === 1 && lines[0] === 'Saved on this phone.', `first save of the next spell: ${JSON.stringify(lines)}`)
+    assert(!errors.length, `page errors: ${errors}`)
+    await shot(page, 'offline-saved-320')
     await ctx.setOffline(false)
     await ctx.close()
   })
