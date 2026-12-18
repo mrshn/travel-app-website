@@ -43,6 +43,8 @@ export default defineNuxtConfig({
         { name: 'robots', content: 'noindex, nofollow' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
         { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' },
+        // The name under the Home Screen icon (new installs; an icon already there keeps its name).
+        { name: 'apple-mobile-web-app-title', content: 'Travels' },
       ],
       link: [
         { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` },
@@ -68,6 +70,12 @@ export default defineNuxtConfig({
         { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
         { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
         { src: 'maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+      // A long press on the app's icon (Android and desktop Chrome; iOS has no shortcuts): Home opens the live trip,
+      // else the next one, on Now or on its Costs with the pad open (app/pages/index.vue). No manifest id on purpose.
+      shortcuts: [
+        { name: 'Now', short_name: 'Now', url: `${base}?go=now`, icons: [{ src: `${base}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }] },
+        { name: 'Add a cost', short_name: 'Add a cost', url: `${base}?go=cost`, icons: [{ src: `${base}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }] },
       ],
     },
     workbox: {

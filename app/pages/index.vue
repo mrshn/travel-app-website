@@ -2,6 +2,7 @@
 import { liveGuide } from '#shared/utils/guide'
 import { planDays, summarize } from '#shared/utils/plan'
 import { fmtClock, tripMoment } from '#shared/utils/time'
+import { appInstalled } from '~/components/InstallCard.vue'
 
 const cloud = useCloud()
 /** A device with no account and nobody signed in gets the landing page, and nothing from the device (D33, D38). */
@@ -21,7 +22,6 @@ const { sorted } = trips
 const store = useProgressStore()
 const { now } = useClock()
 const { choice } = useTheme()
-const { $pwa } = useNuxtApp()
 const syncDot = computed(() => ({ 'synced': 'ok', 'syncing': 'busy', 'offline': 'warn', 'error': 'bad', 'signed-out': 'warn' } as Record<string, string>)[cloud.status.value] ?? '')
 const accountLabel = computed(() => {
   const s = ({ 'synced': 'synced', 'syncing': 'syncing', 'offline': 'offline', 'error': 'not syncing', 'starting': 'connecting', 'signed-out': 'signed out' } as Record<string, string>)[cloud.status.value]
@@ -103,11 +103,101 @@ async function trySample() {
   await navigateTo({ path: `/trips/${t.id}/now`, query: !live && day ? { at: `${day.date}T16:40` } : undefined })
 }
 
+// ---------- Open where you are (docs/ux/decisions.md, slice 10) ----------
+const route = useRoute()
+const router = useRouter()
+/** This visit leaves Home for a trip: Home draws nothing meanwhile, so it never flashes. */
+const leaving = ref(false)
+/** This session already had its first visit to Home (sessionStorage: a new launch of the app starts a new one). */
+const LAUNCH_KEY = 'travel:ui:launch:v1'
+function launchedBefore(): boolean {
+  try {
+    return sessionStorage.getItem(LAUNCH_KEY) === '1'
+  }
+  catch {
+    return true
+  }
+}
+function markLaunched() {
+  try {
+    sessionStorage.setItem(LAUNCH_KEY, '1')
+  }
+  catch { /* storage refused: Home just stays Home */ }
+}
+/** Firebase noted, in this tab, a sign-in that went to Google's page and is still to be picked up. */
+function signInReturning(): boolean {
+  try {
+    for (let i = 0; i < sessionStorage.length; i++) {
+      if (sessionStorage.key(i)?.startsWith('firebase:pendingRedirect:')) return true
+    }
+  }
+  catch { /* storage refused */ }
+  return false
+}
+function openTrip(id: string, to: 'now' | 'cost') {
+  leaving.value = true
+  const target = to === 'now' ? { path: `/trips/${id}/now` } : { path: `/trips/${id}/costs`, query: { cost: 'new' } }
+  void router.replace(target).then((failed) => {
+    if (failed) leaving.value = false
+  }, () => {
+    leaving.value = false
+  })
+}
+
+// App shortcuts (the manifest's "Now" and "Add a cost", Android and desktop Chrome): /?go=now and /?go=cost open the
+// live trip, or with none live the next upcoming one. Otherwise Home stays and the query goes.
+const go = route.query.go
+if (import.meta.client && go !== undefined) {
+  markLaunched()
+  const want = Array.isArray(go) ? go[0] : go
+  const trip = landing.value ? undefined : live.value.length === 1 ? live.value[0]!.trip : !live.value.length ? upcoming.value[0]?.trip : undefined
+  if (trip && (want === 'now' || want === 'cost')) openTrip(trip.id, want)
+  else {
+    const query = { ...route.query }
+    delete query.go
+    void router.replace({ query })
+  }
+}
+// The installed app (the iPhone has no shortcuts): the first visit to Home in a session, with exactly one live trip,
+// opens that trip's Now instead. Replaced, so its chevron still leads to All trips, and from then on Home stays Home.
+// Never while a sign-in is coming back, or while Home shows "Sign in again": that warning is always seen first. While
+// the account is still being checked it waits up to 3 s, and a tap or key on Home before then keeps Home.
+else if (import.meta.client && appInstalled() && !launchedBefore()) {
+  markLaunched()
+  const decide = (): 'go' | 'stay' | 'wait' => {
+    if (landing.value) return 'stay'
+    if (busy.value || signInReturning()) return 'wait'
+    if (signInAgain.value) return 'stay'
+    return live.value.length === 1 ? 'go' : 'stay'
+  }
+  const first = decide()
+  if (first === 'go') openTrip(live.value[0]!.trip.id, 'now')
+  else if (first === 'wait') {
+    const stop = () => {
+      clearTimeout(timer)
+      unwatch()
+      window.removeEventListener('pointerdown', stop, true)
+      window.removeEventListener('keydown', stop, true)
+    }
+    const timer = setTimeout(stop, 3000)
+    const unwatch = watch([() => cloud.status.value, signInAgain, landing, () => live.value.length], () => {
+      const d = decide()
+      if (d === 'wait') return
+      stop()
+      if (d === 'go') openTrip(live.value[0]!.trip.id, 'now')
+    })
+    window.addEventListener('pointerdown', stop, true)
+    window.addEventListener('keydown', stop, true)
+    onBeforeUnmount(stop)
+  }
+}
+
 useHead({ title: 'Travels' })
 </script>
 
 <template>
   <LandingPage v-if="landing" />
+  <div v-else-if="leaving" class="page home" aria-busy="true" />
   <div v-else class="page home">
     <header class="home-top">
       <NuxtLink to="/" class="brand" aria-label="Travels home">
@@ -239,6 +329,8 @@ useHead({ title: 'Travels' })
       </div>
     </section>
 
+    <InstallCard />
+
     <section v-if="latestNotes.length">
       <div class="sec-h">
         <h2>Notes & chats</h2>
@@ -258,9 +350,6 @@ useHead({ title: 'Travels' })
       <NuxtLink to="/settings" class="btn ghost lg">
         <AppIcon name="upload" />Import or back up
       </NuxtLink>
-      <button v-if="$pwa?.showInstallPrompt && !$pwa?.isPWAInstalled" class="btn gold lg" type="button" @click="$pwa?.install()">
-        <AppIcon name="download" />Install the app
-      </button>
     </div>
   </div>
 </template>
