@@ -5,6 +5,8 @@ const v = useTripView()
 const trip = v.trip
 const today = computed(() => v.moment.value?.local.date ?? '')
 const open = ref<string | null>(null)
+/** Once the trip has started, what is done comes first, as a record rather than a live checkbox (no scroll slip unticks it). */
+const live = computed(() => !!v.moment.value && v.moment.value.phase !== 'before')
 
 const groups = computed(() => {
   const t = trip.value
@@ -14,11 +16,12 @@ const groups = computed(() => {
   const now = t.bookings.filter(b => !done(b) && (b.asap || (b.due && b.due <= today.value))).sort(byDue)
   const later = t.bookings.filter(b => !done(b) && !now.includes(b)).sort(byDue)
   const finished = t.bookings.filter(done)
-  return [
+  const list = [
     { key: 'now', title: 'Do now', items: now },
     { key: 'later', title: 'Coming up', items: later },
-    { key: 'done', title: 'Done', items: finished },
-  ].filter(g => g.items.length)
+  ]
+  const doneGroup = { key: 'done', title: 'Done', items: finished }
+  return (live.value ? [doneGroup, ...list] : [...list, doneGroup]).filter(g => g.items.length)
 })
 const s = computed(() => v.summary.value?.bookings ?? { total: 0, done: 0 })
 const actions = useTripActions()
@@ -26,6 +29,11 @@ const actions = useTripActions()
 /** Ticks or unticks it; a tick says "Booked. One less thing." with "Log €25" when it has one price, and Undo. */
 function toggle(b: Booking) {
   actions.tickBooking(b)
+}
+/** On purpose, from the open card: it goes back to the to-dos, and the toast offers Undo. */
+function notDone(b: Booking) {
+  open.value = null
+  actions.tickBooking(b, false)
 }
 /** A ticked booking moves to Done and the next slides into its place: the second tap of a double tap leaves it. */
 const tapOk = tapGuard()
@@ -35,11 +43,11 @@ function guard(e: MouseEvent) {
 </script>
 
 <template>
-  <div v-if="trip" class="page bookings">
+  <div v-if="trip" class="page bookings" :class="{ live }">
     <header class="head">
       <div class="grow">
         <p class="kicker">
-          Before you go
+          {{ live ? 'On this trip' : 'Before you go' }}
         </p>
         <h1 class="h2">
           Bookings
@@ -64,13 +72,16 @@ function guard(e: MouseEvent) {
       <div class="list">
         <article v-for="b in g.items" :key="b.id" class="card bk" :class="{ done: g.key === 'done' }">
           <div class="bk-main">
-            <label class="bk-check">
+            <span v-if="live && g.key === 'done'" class="bk-check bk-ok" aria-hidden="true">
+              <span class="ok-box"><AppIcon name="check" size="sm" /></span>
+            </span>
+            <label v-else class="bk-check">
               <input type="checkbox" class="check" :checked="g.key === 'done'" :aria-label="`${b.title}: done`" @click="guard" @change="toggle(b)">
             </label>
             <button type="button" class="bk-txt" :aria-expanded="open === b.id" @click="open = open === b.id ? null : b.id">
               <span class="row wrap chips">
                 <span v-if="g.key !== 'done'" class="chip" :class="dueInfo(b, today).tone">{{ dueInfo(b, today).text }}</span>
-                <span v-else class="chip t-ok"><AppIcon name="check" />Done</span>
+                <span v-else class="chip t-ok"><AppIcon v-if="!live" name="check" />Done</span>
                 <span v-if="b.key" class="chip t-plain">{{ b.key }}</span>
               </span>
               <b class="bk-t">{{ b.title }}</b>
@@ -89,6 +100,9 @@ function guard(e: MouseEvent) {
                 <AppIcon name="ext" size="xs" />{{ l.label }}
               </a>
             </div>
+            <button v-if="live && g.key === 'done'" type="button" class="undone" @click="notDone(b)">
+              Mark as not done
+            </button>
           </div>
         </article>
       </div>
@@ -128,6 +142,16 @@ function guard(e: MouseEvent) {
 .bk-pic { width: 64px; height: 64px; border-radius: 12px; flex: none; }
 .bk-more { padding: 0 14px 14px 50px; display: flex; flex-direction: column; gap: 10px; }
 .bk.done .bk-t { color: var(--fg-3); }
+/* During the trip, Done is the record you look things up in: full ink, and a check that is not a control. */
+.live .bk.done .bk-t { color: var(--fg); }
+.bk-ok { cursor: default; }
+.ok-box { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: var(--ok); color: var(--ok-ink); }
+.undone { align-self: flex-start; min-height: 44px; margin: -6px 0 -12px -4px; padding: 0 4px; background: none; border: 0; border-radius: 8px; color: var(--fg-2); font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.undone:active { color: var(--fg); background: var(--surface-2); }
+/* At 320 px the picture gives its width to the title, so titles keep to two lines. */
+@media (max-width: 359px) {
+  .live .bk-pic { display: none; }
+}
 .tips { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .tip h3 { gap: 8px; }
 .tip ul { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
