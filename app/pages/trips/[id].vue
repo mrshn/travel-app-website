@@ -69,6 +69,43 @@ function keepMine() {
   if (trip.value) v.trips.skipUpdate(trip.value.id)
 }
 
+// ---------- offline and sync, in words ----------
+// Read only: the shell looks at useCloud and never changes it. No numbers: `pending` counts stored documents (one per
+// trip and per progress record, photos while backup is on), not changes, and leaves group plans out.
+const cloud = useCloud()
+/** Signed in and online, something has waited for the account more than this long: "Not synced". */
+const SYNC_PATIENCE_MS = 60_000
+const waitedLong = ref(false)
+let waitTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => online.value && cloud.signedIn.value && cloud.pending.value > 0, (waiting) => {
+  clearTimeout(waitTimer)
+  waitTimer = undefined
+  waitedLong.value = false
+  if (waiting) {
+    waitTimer = setTimeout(() => {
+      waitedLong.value = true
+    }, SYNC_PATIENCE_MS)
+  }
+}, { immediate: true })
+onBeforeUnmount(() => clearTimeout(waitTimer))
+const notSynced = computed(() => online.value && cloud.signedIn.value && (waitedLong.value || cloud.status.value === 'error'))
+
+/** The explanation a chip shows when tapped: one at a time, so a second tap doesn't stack another. */
+let explained = 0
+function explain(text: string, tone: 'info' | 'warn') {
+  const toasts = useToasts()
+  if (explained) toasts.dismiss(explained)
+  explained = toasts.push(text, { tone, ms: 8000 })
+}
+function explainOffline() {
+  const waiting = cloud.signedIn.value && cloud.pending.value > 0
+  explain(`You're offline. Your trip still works on this phone.${waiting ? ' Changes made here upload when you\'re back online.' : ''}`, 'info')
+}
+function explainNotSynced() {
+  const group = trip.value?.group ? ' A group\'s shared plan syncs on its own.' : ''
+  explain(`Some changes haven't reached your account yet. They're safe on this phone. Keep Travels open on a good connection.${group}`, 'warn')
+}
+
 /**
  * --shell-extra: the height of the preview bar plus the update banner under the header, margins included
  * (0px when neither shows). The full-screen map adds it to its top, so nothing sits under those bars.
@@ -137,7 +174,12 @@ useHead({ title: computed(() => (trip.value ? `${trip.value.title} · Travels` :
           </NuxtLink>
         </nav>
         <span class="grow" />
-        <span v-if="!online" class="chip t-warn offline" title="Your plan, map pins and notes still work offline"><AppIcon name="signal-off" /><span class="off-t">Offline</span></span>
+        <button v-if="!online" type="button" class="chip t-warn offline netchip" @click="explainOffline">
+          <AppIcon name="signal-off" /><span class="off-t">Offline</span>
+        </button>
+        <button v-else-if="notSynced" type="button" class="chip t-warn unsynced netchip" @click="explainNotSynced">
+          <AppIcon name="cloudoff" /><span class="off-t">Not synced</span>
+        </button>
         <TogetherButton />
         <NuxtLink v-if="trip.sos?.length" :to="`/trips/${trip.id}/sos`" class="sosbtn hit" aria-label="SOS, emergency numbers">
           <AppIcon name="phone" size="xs" />SOS
@@ -218,7 +260,12 @@ useHead({ title: computed(() => (trip.value ? `${trip.value.title} · Travels` :
 .status { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--fg-2); letter-spacing: .01em; }
 .status .live-dot { width: 7px; height: 7px; }
 .st-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.offline { flex: none; }
+.netchip { flex: none; }
+/* The chips are buttons that look as they did: 26 px tall, their 44 px touch area grown up and down. Never towards
+   the invite button on their right: where the chip is narrower than 44 px (the icon alone, 360 px and below) the area
+   reaches left only, into the gap after the trip name (16 px at least: two 8 px gaps around the spacer). */
+.netchip { position: relative; }
+.netchip::after { content: ""; position: absolute; left: auto; right: 0; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translateY(-50%); }
 .updbar { max-width: var(--page-max); margin: 10px auto 0; width: calc(100% - 32px); display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--gold-soft); font-size: 13.5px; flex-wrap: wrap; }
 .updbar .i { color: var(--gold-ink); }
 /* The page's own colour on red: light on the dark red of the light theme, dark on the light red of the dark one. */
@@ -247,9 +294,9 @@ useHead({ title: computed(() => (trip.value ? `${trip.value.title} · Travels` :
 .tb:active:not([aria-current="page"]) .ic { background: var(--surface-2); }
 .dotlive { position: absolute; top: 3px; right: 14px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); border: 2px solid var(--surface); }
 
-/* Narrow phones: the offline chip keeps its icon, and says "Offline" to screen readers only. */
+/* Narrow phones: the offline and sync chips keep their icon, and say their word to screen readers only. */
 @media (max-width: 360px) {
-  .offline { padding: 2px 7px; }
+  .netchip { padding: 2px 7px; }
   .off-t { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 }
 @media (hover: hover) and (min-width: 900px) {

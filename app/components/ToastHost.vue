@@ -1,5 +1,10 @@
 <script setup lang="ts">
-const { items, act, hold, release, setHidden, sweep, clearOf } = useToasts()
+const { items, act, hold, release, setHidden, sweep, clearOf, syncsLater } = useToasts()
+
+// The first save of an offline spell says where it went: "It syncs when you're back online" only when there is an
+// account to sync to. Read only: nothing here changes the cloud.
+const cloud = useCloud()
+syncsLater.value = () => cloud.enabled.value && cloud.signedIn.value
 
 const ICON = { ok: 'check', warn: 'alert', gold: 'medal', info: 'info' } as const
 
@@ -157,6 +162,7 @@ onBeforeUnmount(() => {
       >
         <AppIcon :name="ICON[t.tone ?? 'info']" size="sm" />
         <span class="txt">{{ t.text }}</span>
+        <span v-if="t.line" class="line">{{ t.line }}</span>
         <span v-if="t.actions?.length" class="acts">
           <button v-for="(a, j) in t.actions" :key="j" class="act" type="button" @click="act(t.id, a)">
             {{ a.label }}
@@ -181,6 +187,9 @@ onBeforeUnmount(() => {
 .toast.t-gold .i { color: var(--toast-act); }
 /* Text keeps at least 150 px; with less room (two actions at 320 px) the actions wrap to a second line, on the right. */
 .txt { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+/* The offline line: under the text and any actions, lined up with the text (16 px icon + 10 px gap). */
+.line { order: 1; flex: 1 0 100%; padding-left: 26px; font-size: 13px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.toast.has-acts .line { padding-bottom: 8px; margin-top: -4px; }
 .acts { display: flex; gap: 4px; margin-left: auto; flex: none; }
 /* With actions the toast is drawn around 44 px buttons (a thumb's size, outdoors), so it keeps less padding of its own;
    the text keeps its breathing room when the actions wrap under it. */

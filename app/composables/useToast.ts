@@ -22,9 +22,15 @@ export interface Toast {
   actions?: ToastAction[]
   /** Never removed to make room for a newer toast: it leaves when its time is up or its check fails. */
   keep?: boolean
+  /** A second line under the text: where the change went, on the first save of an offline spell (OFFLINE_SAVED). */
+  line?: string
 }
 
-export type ToastOptions = Omit<Toast, 'id' | 'text'> & { ms?: number }
+export type ToastOptions = Omit<Toast, 'id' | 'text' | 'line'> & {
+  ms?: number
+  /** The toast confirms a saved change (as one with an Undo does): the first of an offline spell says where it went. */
+  saved?: boolean
+}
 
 /** How many toasts show at once, unless the ones shown may not make room (see toastToEvict). */
 export const TOAST_MAX_SHOWN = 3
@@ -34,6 +40,18 @@ export const TOAST_CAP_MS = 60_000
 export const TOAST_AFTER_HOLD_MS = 3000
 /** What a tap on an Undo whose change was overtaken says. */
 export const TOAST_REFUSED = 'Can\'t undo: this changed since'
+
+/** The line under the first change confirmed while offline, when the cloud is on and signed in. */
+export const OFFLINE_SAVED_SYNCS = 'Saved on this phone. It syncs when you\'re back online.'
+/** The same line with no account to sync to (the cloud off, or signed out). */
+export const OFFLINE_SAVED = 'Saved on this phone.'
+/** A toast that carries the offline line stays at least this long: two lines to read while walking. */
+export const TOAST_LINE_MS = 5000
+
+/** Whether a toast confirms a saved change: one with an Undo, or one pushed with `saved: true`. */
+export function toastSaves(actions: readonly ToastAction[], saved?: boolean): boolean {
+  return !!saved || actions.some(a => a.label === 'Undo')
+}
 
 /** The actions of a toast: `actions` first, then `action`, at most two. */
 function toastActions(t: Pick<Toast, 'action' | 'actions'>): ToastAction[] {
@@ -111,6 +129,37 @@ export const useToasts = createGlobalState(() => {
   /** The page is hidden (the app in the background): every timer waits. */
   let hidden = false
   let n = 0
+  /**
+   * Whether this phone's changes go up to an account once it is back online (the cloud on and signed in). ToastHost
+   * sets it from useCloud; until then the line makes no claim about an account.
+   */
+  const syncsLater = shallowRef<() => boolean>(() => false)
+  /** The offline line has shown in this offline spell; back online, the next spell says it again. */
+  let spellNoted = false
+  const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', () => {
+      spellNoted = false
+    })
+  }
+
+  /** The offline line for a toast being pushed, or '' (online, not a save, or already said in this spell). */
+  function offlineLine(actions: readonly ToastAction[], saved?: boolean): string {
+    if (!offline()) {
+      spellNoted = false
+      return ''
+    }
+    if (spellNoted || !toastSaves(actions, saved)) return ''
+    spellNoted = true
+    let syncs = false
+    try {
+      syncs = !!syncsLater.value()
+    }
+    catch (e) {
+      console.error(e)
+    }
+    return syncs ? OFFLINE_SAVED_SYNCS : OFFLINE_SAVED
+  }
 
   const capped = (t: Toast) => !!t.actions?.length
 
@@ -145,6 +194,8 @@ export const useToasts = createGlobalState(() => {
     const t: Toast = { id, text, tone: opts.tone }
     if (actions.length) t.actions = actions
     if (opts.keep) t.keep = true
+    const line = offlineLine(actions, opts.saved)
+    if (line) t.line = line
     let shown = items.value
     for (let out = toastToEvict(shown, t); out; out = toastToEvict(shown, t)) {
       const gone = out
@@ -152,7 +203,8 @@ export const useToasts = createGlobalState(() => {
       shown = shown.filter(x => x !== gone)
     }
     items.value = [...shown, t]
-    clocks.set(id, { left: toastLife(actions, opts.ms), since: 0, holds: new Set(), shownAt: Date.now() })
+    const life = toastLife(actions, opts.ms)
+    clocks.set(id, { left: line ? Math.max(life, TOAST_LINE_MS) : life, since: 0, holds: new Set(), shownAt: Date.now() })
     go(id)
     return id
   }
@@ -236,7 +288,7 @@ export const useToasts = createGlobalState(() => {
     }
   }
 
-  return { items, push, dismiss, hold, release, setHidden, sweep, act, clearOf, keepClear }
+  return { items, push, dismiss, hold, release, setHidden, sweep, act, clearOf, keepClear, syncsLater }
 })
 
 export function toast(text: string, opts?: ToastOptions) {
