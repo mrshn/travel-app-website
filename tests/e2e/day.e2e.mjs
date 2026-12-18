@@ -521,7 +521,8 @@ try {
         const hero = page.locator('.hero')
         const dir = hero.getByRole('link', { name: 'Directions to Pantheon', exact: true })
         assert(await dir.count() === 1, 'no "Directions to Pantheon" link in the hero')
-        assert(flat(await dir.innerText()) === 'Directions', `reads "${await dir.innerText()}"`)
+        // Slice 02b: Directions says where it goes ("To Pantheon"), so the visible label is no longer "Directions".
+        assert(flat(await dir.innerText()) === 'To Pantheon', `reads "${await dir.innerText()}"`)
         const url = new URL(await dir.getAttribute('href'))
         assert(url.searchParams.get('destination') === '41.8986,12.4769', `goes to ${url.searchParams.get('destination')}`)
         assert(flat(await hero.locator('.ttl').innerText()).startsWith('Ponte'), 'the hero is not the walk')
@@ -537,6 +538,73 @@ try {
         await ctx.setOffline(false)
       })
       await check('no page errors (UX02, Fri 17:10)', () => noPageErrors(errors))
+      await ctx.close()
+    }
+
+    // Slice 02b: Directions says where it goes. When it leads to the next stop its label names that stop ("To Pantheon"),
+    // the accessible name holds those words ("Directions to Pantheon"), and the href is slice 02's. With no next stop
+    // (Fri 22:10, at Trevi at night, the day's last stop) it goes to the stop you are at and reads "Directions".
+    {
+      const { ctx, page, errors } = await scenario({ at: FRI_1640 })
+      await check('UX02b at Fri 16:40 the hero\'s Directions reads "To Pantheon", is named "Directions to Pantheon" and still goes to the Pantheon', async () => {
+        const hero = page.locator('.hero')
+        const dir = hero.getByRole('link', { name: 'Directions to Pantheon', exact: true })
+        assert(await dir.count() === 1, 'no "Directions to Pantheon" link in the hero')
+        assert(flat(await dir.innerText()) === 'To Pantheon', `reads "${await dir.innerText()}"`)
+        assert(await dir.locator('svg').count() === 1, 'no directions icon')
+        const url = new URL(await dir.getAttribute('href'))
+        assert(url.searchParams.get('destination') === '41.8986,12.4769', `goes to ${url.searchParams.get('destination')}`)
+        assert(flat(await hero.locator('.ttl').innerText()).startsWith('Ponte'), 'the hero is not the walk')
+        await noPageErrors(errors)
+      })
+      await ctx.close()
+    }
+    {
+      const { ctx, page, errors } = await scenario({ at: FRI('22:10') })
+      await check('UX02b at Fri 22:10 (nothing next) Directions goes to the stop you are at and reads "Directions"', async () => {
+        const hero = page.locator('.hero')
+        await hero.locator('.acts').waitFor()
+        assert(!(await page.locator('.card.next').count()), 'a Next card with nothing next')
+        const dir = hero.getByRole('link', { name: /^Directions to / })
+        assert(await dir.count() === 1, 'no Directions link in the hero')
+        assert(flat(await dir.innerText()) === 'Directions', `reads "${await dir.innerText()}"`)
+        const title = flat(await hero.locator('.ttl').innerText())
+        assert(await dir.getAttribute('aria-label') === `Directions to ${title}`, `named "${await dir.getAttribute('aria-label')}" under "${title}"`)
+        await noPageErrors(errors)
+      })
+      await ctx.close()
+    }
+    for (const at of [FRI_1640, FRI('17:10')]) {
+      const { ctx, page, errors } = await scenario({ at, width: 320 })
+      await check(`UX02b at ${at.slice(5)} on 320 px "To Pantheon" stays on one line inside its half-width button, 48 px tall, beside Done`, async () => {
+        const hero = page.locator('.hero')
+        const dir = hero.getByRole('link', { name: 'Directions to Pantheon', exact: true })
+        const done = hero.getByRole('button', { name: 'Done', exact: true })
+        const m = await dir.evaluate((el) => {
+          const label = el.querySelector('.dir-l')
+          const r = el.getBoundingClientRect()
+          const l = label.getBoundingClientRect()
+          const range = document.createRange()
+          range.selectNodeContents(label)
+          const tops = new Set([...range.getClientRects()].filter(x => x.width > 1).map(x => Math.round(x.top)))
+          return {
+            text: label.textContent.trim(),
+            lines: tops.size,
+            inside: l.left >= r.left - 0.5 && l.right <= r.right + 0.5 && l.top >= r.top - 0.5 && l.bottom <= r.bottom + 0.5,
+            ellipsis: getComputedStyle(label).textOverflow === 'ellipsis' && getComputedStyle(label).whiteSpace === 'nowrap',
+            h: Math.round(r.height),
+            w: Math.round(r.width),
+            right: r.right,
+          }
+        })
+        const d = await done.boundingBox()
+        assert(m.text === 'To Pantheon' && m.lines === 1 && m.inside && m.ellipsis, JSON.stringify(m))
+        assert(m.h === 48 && d && Math.abs(d.height - m.h) < 1 && Math.abs(d.width - m.w) <= 1, `Directions ${m.w} x ${m.h}, Done ${d?.width} x ${d?.height}`)
+        assert(d && Math.abs(d.y - (await dir.boundingBox()).y) < 1 && d.x < (await dir.boundingBox()).x, 'Directions is not beside Done')
+        assert(m.right <= 320, `the button reaches ${m.right}`)
+        assert(await noSideScroll(page), JSON.stringify(await sideScroll(page)))
+        await noPageErrors(errors)
+      })
       await ctx.close()
     }
 
@@ -624,7 +692,8 @@ try {
             const bar = document.querySelector('nav.tabbar')?.getBoundingClientRect().top ?? innerHeight
             const top = document.querySelector('.hero').closest('.page').getBoundingClientRect().top
             const hero = document.querySelector('.hero')
-            const named = [...hero.querySelectorAll('.acts .btn')].map(el => [el.textContent.trim(), el])
+            // Directions is found by its accessible name: when it goes to the next stop it reads "To <stop>" (slice 02b).
+            const named = [...hero.querySelectorAll('.acts .btn')].map(el => [el.getAttribute('aria-label')?.startsWith('Directions to ') ? 'Directions' : el.textContent.trim(), el])
             const want = [...['Done', 'Directions', 'Skip', 'Details'].map(n => [n, named.find(([t]) => t === n)?.[1]]), ['the leave line', document.querySelector('.next .leave')]]
             return want.filter(([, el]) => {
               if (!el) return true
