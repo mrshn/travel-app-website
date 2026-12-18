@@ -7,22 +7,24 @@ then merged to `main` and deployed. The reasoning behind each change, and every 
 [decisions.md](decisions.md); the audit that found the problems is in [audit.md](audit.md), and the research in
 [research.md](research.md).
 
-> **Status, 18 Dec 06:45 CET: the run is still going.** Twelve slices are live, three are being built or judged, and
-> this report is rewritten when the run ends. What is listed below is already on `main` and deployed.
+> **Status, 18 Dec 08:30 CET: almost done.** Fourteen slices are live. The last planned one, 09 (the stop editor), is
+> in its revision after its judges caught a keyboard problem; this report is updated once it is settled.
 
 ## In short
 
-- **Twelve slices are live**, each approved by fresh judges and gated on `main`: 01, 11, 02, 04, 07, 08, 12, 03, 10,
-  05 and 13, with polish passes on 08 and 05.
+- **Fourteen slices are live** on travela-emre.firebaseapp.com, each approved by fresh judges and gated on `main`:
+  12 of the 13 planned (01 to 08, 10 to 13), plus 15 and 02b, which were built because time remained. Polish passes
+  on 08 and 05 followed what all their judges noticed.
 - **Two data bugs are fixed.** Editing a stop under a plan version no longer overwrites that version with the base
   plan (11), and an Undo can no longer bring back a deleted stop or overwrite a newer or synced edit (04).
-- **Now gives one instruction**, in words and one colour shared by the hero and the Next card, with Directions going
-  where the sentence says (02), and the next step and "Plans changed?" fit above the tab bar (05).
-- **What you reach for is under the thumb**: the stop sheet's Directions and Edit (07), the way home on SOS (12) and
-  Running late's apply button (05).
+- **Now gives one instruction**, in words and one colour shared by the hero and the Next card; Directions goes where
+  the sentence says and says so (02, 02b); the next step and "Plans changed?" fit above the tab bar (05).
+- **What you reach for is under the thumb**: the stop sheet's Directions and Edit (07), the way home on SOS (12),
+  Running late's apply button (05), Bookings on More during the trip (06).
 - **The app no longer reloads itself** when a new version arrives (03): you choose when, in Settings.
 - **Installing on the iPhone is explained**, and the installed app opens on the live trip (10).
-- **Offline is said in words** that stay true, without counts the app cannot know (13).
+- **Offline is said in words** that stay true, without counts the app cannot know (13), and every error, loading and
+  dead-link screen offers one way forward (15).
 - **In sunlight**: opaque bars, stronger lines, press feedback and readable emergency colours (01, 12).
 
 **Before the trip, four things only you can do** (the reasons are in
@@ -213,9 +215,104 @@ chip says so in words. No message shows a count, because the app cannot know one
 **Proof.** The offline end-to-end test now also opens SOS and Bookings offline, taps the chip, and checks that the
 saved line shows once per offline spell and again after reconnecting. Judges: 3 of 3 better.
 
+### 06. During the trip, what you have done and booked is one glance away (`97508ca`)
+
+**Why.** Mid-trip, Bookings still opened under "Before you go" with fifteen "Do now" items first, so finding the
+hostel's booking took five taps and six scrolls, and every done item was a live checkbox that a scroll slip could
+untick. On More, Bookings sat under the progress card and three other groups, below the tab bar.
+
+**What changed.** Once the trip has started, Bookings reads "On this trip" and lists what is done first, each with a
+static check and the word Done; "Mark as not done" inside an item unticks it on purpose, with an Undo. More leads with
+"On the trip" (Bookings, Map, Packing) and a one-row progress card, so Bookings shows without scrolling. Before the
+trip both screens are unchanged.
+
+**Proof.** The game suite checks the during-trip order, the Done group with static checks, and "Mark as not done" with
+an Undo that restores the tick; the before-trip checks pass unchanged. Judges: 3 of 3 better.
+
+### 02b. Now's Directions says where it goes (`e03d10b`)
+
+**Why.** A judge of slice 02 noticed that once Directions follows the instruction to the next stop, its label still
+read only "Directions" under a title naming the stop you are at, so a glance could suggest it leads there.
+
+**What changed.** When Directions leads to the next stop, it reads "To Pantheon" (cut with an ellipsis at 320 px, where
+the line above still names the stop in full); when it leads to the stop you are at, it reads "Directions". The spoken
+name stays "Directions to Pantheon", and nothing else on Now changes.
+
+**Proof.** Four new checks (the label at 390 and 320 px, the plain label with no next stop) and slice 02's link checks
+unchanged. Judges: 3 of 3 better.
+
+### 15. Honest first and last screens (`78365f0`)
+
+**Why.** Rank 15 of the plan, built because time remained. An unknown page showed Nuxt's unstyled default (a big
+"404", the path printed twice, a small link), the app showed an empty page until its scripts arrived, in the phone's colours
+rather than the theme chosen in the app, and a dead invite link was a dead end with no button.
+
+**What changed.** An unknown page is the app's own page in the chosen theme: "This page doesn't exist", one sentence
+that your trips are safe, and "All trips". A trip that may still be arriving says "Getting your trip" with "All trips"
+from the first frame, then "Trip not found" after 10 seconds. A dead invite or friend link keeps its words and gains
+"Open Travels". The loading screen shows the app's mark on the chosen theme's background from the first paint, with no
+script of its own and nothing fetched from elsewhere.
+
+**Proof.** Five new landing checks, including the loading screen in dark and light with the app's scripts held back,
+and the 404 and the dead links landing on Home. Judges: 3 of 3 better.
+
 ## Before and after
 
-_The before-and-after images are added when the run ends. Every slice's own comparisons (320, 390 and 430 px, light and dark, WebKit and Chromium) are in the run's working folder._
+Each image is the app before tonight (tag `pre-ux-overhaul`) beside `main` after it, in Playwright's WebKit at 390 px
+on the Rome sample trip, at the same moment of the trip. Every slice's own comparisons at 320, 390 and 430 px, light
+and dark, in WebKit and Chromium, were what its judges saw.
+
+**Now at 16:40: one instruction in words, Directions that names where it goes, and Plans changed above the tab bar (02, 02b, 05)**
+
+![Now at 16:40: one instruction in words, Directions that names where it goes, and Plans changed above the tab bar (02, 02b, 05)](screenshots/now-1640-light.webp)
+
+**Now at 17:10, five minutes late: the hero and the Next card agree, in words and in red (02)**
+
+![Now at 17:10, five minutes late: the hero and the Next card agree, in words and in red (02)](screenshots/now-1710-dark.webp)
+
+**Time to go with no address: Where to meet, and Getting back folded to one row (02, 05)**
+
+![Time to go with no address: Where to meet, and Getting back folded to one row (02, 05)](screenshots/now-2120-light.webp)
+
+**A stop's sheet: Directions and Edit stop pinned under the thumb (07)**
+
+![A stop's sheet: Directions and Edit stop pinned under the thumb (07)](screenshots/stop-sheet-light.webp)
+
+**The cost pad says what a tap does, and the suggestion is the strongest outline (08)**
+
+![The cost pad says what a tap does, and the suggestion is the strongest outline (08)](screenshots/cost-pad-light.webp)
+
+**SOS in the dark: 112 readable, and the way home right under the numbers (12)**
+
+![SOS in the dark: 112 readable, and the way home right under the numbers (12)](screenshots/sos-dark.webp)
+
+**Bookings during the trip: what is done first, no live checkboxes to slip on (06)**
+
+![Bookings during the trip: what is done first, no live checkboxes to slip on (06)](screenshots/bookings-light.webp)
+
+**More during the trip: Bookings, Map and Packing first (06)**
+
+![More during the trip: Bookings, Map and Packing first (06)](screenshots/more-dark.webp)
+
+**Install guidance on Home, under the first-trip card (10)**
+
+![Install guidance on Home, under the first-trip card (10)](screenshots/home-empty-light.webp)
+
+**Settings shows whether Travels is up to date, and updating waits for your tap (03; new, so there is no before)**
+
+![Settings shows whether Travels is up to date, and updating waits for your tap (03; new, so there is no before)](screenshots/app-version-light.webp)
+
+**An unknown page in the app's own look and theme (15)**
+
+![An unknown page in the app's own look and theme (15)](screenshots/page-404-dark.webp)
+
+**A link that no longer works now has a way forward (15)**
+
+![A link that no longer works now has a way forward (15)](screenshots/join-bad-link-light.webp)
+
+**Opening the app: the loading screen follows the chosen theme (15)**
+
+![Opening the app: the loading screen follows the chosen theme (15)](screenshots/loading-dark.webp)
 
 ## Turned down
 
@@ -234,7 +331,23 @@ Every area's design debate had three competing designs; the turned-down ones, an
 
 ## Not merged
 
-_Listed when the run ends: every slice built so far was merged._
+**09, the stop editor**, is being revised: its first version was judged better by one judge of three. All three
+noticed that a number pad on the Cost field (asked for by the plan) made costs such as "€12", "Free" or "~€15–25"
+impossible to type, and stopped a typed price from feeding the cost pad. The revision restores free text.
+
+**Not built tonight**, from the ranked list in [decisions.md](decisions.md#ranked-work):
+
+- **Rank 14, the place sheet's single footer with Go and "I was here", and opening hours in words.** It was next in
+  line, but its tests live in `places.e2e.mjs`, which slice 09 owned all night, and two builders never edit one file
+  at the same time.
+- **Ranks 16 to 36**, among them the shell's second part (44 px segmented controls and map zoom, focus on every
+  input, 12 px tab labels), "Running late you can trust" (which brings the Running late row on the Next card and its
+  link), the Costs page at a glance, Now's map card and Places at 320 px, Plan's first screen, invites and joining,
+  the map's day pill, Home's cards, and keyboard-aware sheet footers (which need a real device). They are worth doing,
+  but not at night without you: the plan's stop rule ends at rank 15.
+
+Every merged slice's branch is on `origin` (`ux/<nn>-<name>`), and the worktrees used to build them are outside the
+repository.
 
 ## Known issues
 
@@ -250,6 +363,17 @@ _Listed when the run ends: every slice built so far was merged._
   you are on, and the time left in the current stop shows only when there is no next stop (02, by design: ruling 8).
 - **The "At" chip's unlink button on Costs is drawn 30 px**; a 44 px chip pushed Other under the tab bar on short
   phones (08).
+- **Before the night stop, Getting back is one row** that opens in place (05): Take me home is one extra tap away
+  until the night stop starts. During the night stop the full card shows, as before.
+- **Only the first heads-up shows on Now** (05); the others fold under "N more heads-ups", as on Plan.
+- **The "Not synced" chip has not been seen on screen** (13): no test scene can produce a signed-in, unsynced state,
+  so its wording is checked in the code and by the typecheck only.
+- **The install card shows only on touch phones and tablets in a browser** (10); desktop browsers keep Settings' text.
+- **At 320 px, Directions' new label is cut** ("To Panth…") because the half-width button is 121 px; the line above
+  names the stop in full (02b).
+- **The theme now loads from a small inline script in the page head** (15), so the loading screen can follow the
+  theme chosen in the app before anything else arrives. Production sends no Content-Security-Policy today; one that
+  forbids inline scripts would need to allow it.
 - **The first deploy of the calm update**: a phone still running the old version switches once more the old way.
   Close the installed app and open it again once (see the four things above).
 - **Screenshots come from Playwright's WebKit, not Safari on an iPhone**; see the checklist below.
@@ -270,6 +394,17 @@ Playwright's WebKit is not Safari on an iPhone. These need your thumb and your p
 - **The update notice** (03): after the next deploy, the notice appears once at a calm moment and Settings shows
   "A new version is ready"; nothing reloads until you tap Update now.
 - **Undo while walking** (04): tick a stop, then hold the Undo with your thumb; it waits.
+- **Install from Safari** (10): on Home, the card's How opens the three steps; after installing, the app opens on the
+  live trip's Now (once per session), and the chevron still leads to All trips.
+- **Flight mode** (13): tap the Offline chip in the trip's header; tick something and check that its message adds
+  "Saved on this phone."
+- **Mid-trip Bookings and More** (06): Bookings reads "On this trip" with what is done first; More shows Bookings
+  without scrolling.
+- **Plans changed** (05): at a busy moment it is above the tab bar, and inside Running late "Move N stops" sits at the
+  bottom of the sheet without scrolling.
+- **A wrong link and a slow start** (15): open a made-up address under the app's site (it shows "This page doesn't
+  exist" with All trips), and, with the app set to dark while the phone is light, the loading screen should already be
+  dark.
 
 ## How to undo
 
@@ -295,6 +430,9 @@ git push origin main                # deploys
 | 10 | `b3ccd2b` (before 03) |
 | 05 | `ef4742a` (the polish), then `3d033b4` (before 02 and 04) |
 | 13 | `df7b62a` |
+| 06 | `97508ca` (before 13 and 04) |
+| 02b | `e03d10b` (before 02) |
+| 15 | `78365f0` (before 13) |
 
 A merge also carries that slice's row in PROGRESS.md, so reverting it removes the row too. Slices built on top of
 another (05 on 02 and 04, 06 on 13, 10 on 03) should be reverted before the slice they build on.
