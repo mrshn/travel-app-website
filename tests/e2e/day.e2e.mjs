@@ -563,7 +563,7 @@ try {
       const { ctx, page, errors } = await scenario({ at: FRI('22:10') })
       await check('UX02b at Fri 22:10 (nothing next) Directions goes to the stop you are at and reads "Directions"', async () => {
         const hero = page.locator('.hero')
-        await hero.locator('.acts').waitFor()
+        await hero.getByRole('button', { name: 'Done', exact: true }).waitFor()
         assert(!(await page.locator('.card.next').count()), 'a Next card with nothing next')
         const dir = hero.getByRole('link', { name: /^Directions to / })
         assert(await dir.count() === 1, 'no Directions link in the hero')
@@ -592,13 +592,15 @@ try {
             lines: tops.size,
             inside: l.left >= r.left - 0.5 && l.right <= r.right + 0.5 && l.top >= r.top - 0.5 && l.bottom <= r.bottom + 0.5,
             ellipsis: getComputedStyle(label).textOverflow === 'ellipsis' && getComputedStyle(label).whiteSpace === 'nowrap',
+            full: label.scrollWidth <= label.clientWidth + 1,
             h: Math.round(r.height),
             w: Math.round(r.width),
             right: r.right,
           }
         })
         const d = await done.boundingBox()
-        assert(m.text === 'To Pantheon' && m.lines === 1 && m.inside && m.ellipsis, JSON.stringify(m))
+        // "Pantheon" fits whole at 320 px; a longer name would end in an ellipsis, never wrap.
+        assert(m.text === 'To Pantheon' && m.lines === 1 && m.inside && m.ellipsis && m.full, JSON.stringify(m))
         assert(m.h === 48 && d && Math.abs(d.height - m.h) < 1 && Math.abs(d.width - m.w) <= 1, `Directions ${m.w} x ${m.h}, Done ${d?.width} x ${d?.height}`)
         assert(d && Math.abs(d.y - (await dir.boundingBox()).y) < 1 && d.x < (await dir.boundingBox()).x, 'Directions is not beside Done')
         assert(m.right <= 320, `the button reaches ${m.right}`)
