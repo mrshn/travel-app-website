@@ -148,6 +148,8 @@ function disarm() {
 
 /** The last start the form held: moving Starts moves Ends by as much (see the watch below). */
 let lastStart: number | undefined
+/** Starts and Ends as the form opened ("10:00|"): a new stop's overlap line waits until you change them. */
+const timesAtOpen = ref('')
 
 /** The form as it opened on a stored stop: Save compares each field with it to tell what you changed. */
 let opened: FormState | null = null
@@ -188,6 +190,7 @@ function load() {
     if (typeof at === 'string' && /^\d{1,2}:\d{2}$/.test(at)) f.start = at.padStart(5, '0')
   }
   lastStart = fromInput(f.start)
+  timesAtOpen.value = `${f.start}|${f.end}`
   baseline.value = snap()
   fitKey.value++
 }
@@ -279,6 +282,8 @@ const nightHint = computed(() => [f.start, f.end].some(t => /^0[0-4]:/.test(t)))
 const overlap = computed(() => {
   const s = startMin.value
   if (s === undefined) return ''
+  // A new stop's start is the app's guess until you change a time: nothing to warn about yet.
+  if (isNew.value && `${f.start}|${f.end}` === timesAtOpen.value) return ''
   const e = endMin.value !== undefined && endMin.value > s ? endMin.value : undefined
   const self = found.value?.stop.id
   const hits = dayStops.value
@@ -374,7 +379,14 @@ function save() {
   if (tg.isGroup.value && changed) tg.announce(changeLine(before, next, m.dayId))
   // `saved`: the first save of an offline spell says it is kept on this phone (online, the words are as before).
   toast(cur ? 'Stop updated' : 'Stop added to your plan', { tone: 'ok', saved: true })
-  closeAfterSave(next.id, m.dayId)
+  void closeAfterSave(next.id, m.dayId)
+}
+
+/** The keyboard's Done on What hides the keyboard (it does not save and close): Save stays one tap away. */
+function doneTyping(e: KeyboardEvent) {
+  if (e.isComposing) return
+  e.preventDefault()
+  ;(e.target as HTMLInputElement).blur()
 }
 
 /** A tap on Save (or Enter) while the end is before the start: focus goes to Ends, and the reason is said. */
@@ -387,23 +399,37 @@ function trySave() {
   save()
 }
 
+const router = useRouter()
+const stopSheet = useQueryState('stop')
+/** Runs a navigation and resolves once it has finished (or after 800 ms, if none came). */
+function afterNav(go: () => unknown): Promise<void> {
+  return new Promise((resolve) => {
+    let off = () => {}
+    const timer = setTimeout(() => {
+      off()
+      resolve()
+    }, 800)
+    off = router.afterEach(() => {
+      clearTimeout(timer)
+      off()
+      resolve()
+    })
+    go()
+  })
+}
+
 /**
- * After a Save or an Add the editor and the stop sheet under it close. On Plan the day shown becomes the stop's
- * day, and Plan scrolls to the stop and outlines it. With nothing else to change, closing goes back in history
- * as before (useQueryState's close), so Back does not reopen the editor.
+ * After a Save or an Add the editor and the stop sheet under it close, each the way its own close does it (back
+ * in history when it was opened on top of this page, so Back afterwards reopens neither). On Plan the day shown
+ * then becomes the stop's day, and Plan scrolls to the stop and outlines it.
  */
-function closeAfterSave(id: string, dayId: string) {
+async function closeAfterSave(id: string, dayId: string) {
   const onPlan = /\/plan\/?$/.test(route.path)
-  const q = { ...route.query }
-  const hadStop = !!q.stop
-  delete q.edit
-  delete q.stop
-  if (onPlan) {
-    q.day = dayId
-    flash.value = { id }
-  }
-  if (!hadStop && q.day === route.query.day) editor.close()
-  else void navigateTo({ query: q }, { replace: true })
+  await afterNav(() => editor.close())
+  if (stopSheet.value) await afterNav(() => stopSheet.close())
+  if (!onPlan) return
+  if (route.query.day !== dayId) await router.replace({ query: { ...route.query, day: dayId } })
+  flash.value = { id }
 }
 
 /** The plan version the stop being edited sits in ("Sat 10"), when it sits in one: Delete removes it from that one. */
@@ -413,8 +439,8 @@ const versionLabel = computed(() => {
 })
 
 /**
- * Delete takes two taps: the first turns the button into a red "Tap again to delete" for 4 s, the second deletes.
- * A second tap within 400 ms of the first is ignored, so a double tap never deletes.
+ * Delete takes two taps: the first turns the button into a red "Tap again to delete" for 4 s (Keep beside it backs
+ * out), the second deletes. A second tap within 400 ms of the first is ignored, so a double tap never deletes.
  */
 function tapDelete() {
   if (!armed.value) {
@@ -428,6 +454,13 @@ function tapDelete() {
   if (performance.now() - armedAt < 400) return
   disarm()
   remove()
+}
+const delBtn = ref<HTMLButtonElement | null>(null)
+/** Keep, next to an armed Delete: it goes back to "Delete stop" at once, and focus with it. */
+function keepStop() {
+  disarm()
+  say('Not deleted.')
+  void nextTick(() => delBtn.value?.focus({ preventScroll: true }))
 }
 onBeforeUnmount(disarm)
 
@@ -482,7 +515,7 @@ function remove() {
     <form class="form" @submit.prevent="trySave">
       <label class="field">
         <span>What</span>
-        <input v-model="f.title" class="input" required placeholder="e.g. Aperitivo at a rooftop bar" autocomplete="off" enterkeyhint="done">
+        <input v-model="f.title" class="input" required placeholder="e.g. Aperitivo at a rooftop bar" autocomplete="off" enterkeyhint="done" @keydown.enter="doneTyping">
       </label>
 
       <label class="field">
@@ -582,7 +615,7 @@ function remove() {
       <div class="form-grid">
         <label class="field">
           <span>Cost</span>
-          <input v-model="f.cost" class="input" inputmode="decimal" placeholder="e.g. 12.50">
+          <input v-model="f.cost" class="input" placeholder="e.g. €12 or Free">
         </label>
         <div class="field">
           <span>Tags</span>
@@ -628,14 +661,18 @@ function remove() {
             Delete from the {{ versionLabel }} version?
           </p>
           <div class="ef-row">
-            <button v-if="!isNew" class="btn del" :class="{ armed }" type="button" @click="tapDelete">
+            <button v-if="!isNew" ref="delBtn" class="btn del" :class="{ armed }" type="button" @click="tapDelete">
               {{ armed ? 'Tap again to delete' : 'Delete stop' }}
             </button>
             <span class="grow" />
-            <button v-if="!armed" class="btn ghost" type="button" @click="requestClose">
+            <button v-if="armed" class="btn ghost" type="button" @click="keepStop">
+              Keep
+            </button>
+            <button v-else class="btn ghost" type="button" @click="requestClose">
               Cancel
             </button>
             <button
+              v-if="!armed"
               class="btn primary save"
               type="button"
               :disabled="!valid"
@@ -677,7 +714,8 @@ function remove() {
 .tline { display: flex; align-items: flex-start; gap: 8px; color: var(--fg-2); font-weight: 600; }
 .tline .i { flex: none; margin-top: 1px; color: var(--fg-3); }
 
-/* The footer: Delete stop as a quiet text button, Cancel and Save on the right; one line down to 320 px. */
+/* The footer: Delete stop as a quiet text button, Cancel and Save on the right; one line down to 320 px. Armed, it
+   reads "Tap again to delete" in red, with Keep on the right in place of Cancel and Save. */
 .ef { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .ef-row { display: flex; align-items: center; gap: 10px; }
 .ef-line { font-size: 15px; font-weight: 650; color: var(--fg); }

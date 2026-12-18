@@ -838,8 +838,19 @@ await test('E1 a new stop at 10:00: no 05:00 hint, no duration line, every field
     assert(sizes.every(px => px >= 16), `a field under 16 px: ${sizes}`)
     const [day, start] = [await ed.getByLabel('Day').boundingBox(), await ed.getByLabel('Starts').boundingBox()]
     assert(day.height >= 47.5 && Math.abs(day.height - start.height) < 1.5, `Day ${day.height} px, Starts ${start.height} px`)
-    assert(await ed.getByLabel('Cost').getAttribute('inputmode') === 'decimal', 'the cost field has no decimal keyboard')
+    // Cost stays free text on the full keyboard (€, "Free", a range), as before slice 09: no numeric pad.
+    const cost = ed.getByLabel('Cost')
+    assert(await cost.getAttribute('inputmode') === null && await cost.getAttribute('placeholder') === 'e.g. €12 or Free', `the cost field: ${await cost.getAttribute('inputmode')} / ${await cost.getAttribute('placeholder')}`)
     assert(await ed.getByLabel('What').getAttribute('enterkeyhint') === 'done', 'What has no enterkeyhint')
+    // Done on What hides the keyboard: it neither adds the stop nor closes the editor.
+    await ed.getByLabel('What').fill('Gelato')
+    await ed.getByLabel('What').press('Enter')
+    await sleep(300)
+    assert(await ed.isVisible(), 'Enter on What closed the editor')
+    assert(await page.evaluate(() => !document.activeElement?.matches('input, textarea')), 'Enter on What did not hide the keyboard')
+    assert(!(await page.locator('.toasts .toast', { hasText: 'Stop added' }).count()), 'Enter on What added the stop')
+    // The app's own guess at a start (10:00) gives no overlap line until you change a time.
+    assert(!(await ed.getByText(/^Overlaps /).count()), 'an overlap line for the default start')
     const side = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     assert(side <= 0, `sideways scroll ${side} px`)
   }))
@@ -949,6 +960,34 @@ await test('E5 Save from the stop sheet: Ends moved with Starts, the editor and 
     assert(saved.start === 825 && saved.end === 900, `saved: ${saved.start} to ${saved.end}`)
     await until(() => row.evaluate(el => !el.classList.contains('flash')), 'the outline stayed', 3000)
     console.log('     after Save: the stop sheet closed, the row outlined for 2 s, saved 13:45 to 15:00')
+  }))
+
+await test('E6 a cost typed in the editor with the full keyboard ("€14") feeds the plan: after Save, Done offers "Log €14"; and Back after the Save reopens neither sheet', () =>
+  withDevice({}, async ({ page, errors }) => {
+    await open(page, 'plan?day=sat')
+    await page.locator(`#stop-${LUNCH_ID} .body`).click()
+    const sh = page.getByRole('dialog', { name: 'Lunch in Monti' })
+    await sh.waitFor()
+    await settled(sh)
+    await sh.getByRole('button', { name: 'Edit stop' }).click()
+    const ed = page.getByRole('dialog', { name: 'Edit stop' })
+    await ed.waitFor()
+    await settled(ed)
+    await ed.getByLabel('Cost').fill('€14')
+    await ed.getByRole('button', { name: 'Save', exact: true }).click()
+    await toastWith(page, 'Stop updated')
+    await ed.waitFor({ state: 'detached' })
+    await sh.waitFor({ state: 'detached', timeout: 3000 })
+    const back = await page.evaluate(() => String(window.history.state?.back ?? ''))
+    assert(!back.includes('stop=') && !back.includes('edit='), `Back would reopen a sheet: ${back}`)
+    assert((await romeCopies(page, LUNCH_ID)).find(c => c.list === 'base' && c.day === 'sat')?.cost === '€14', 'the cost was not saved as typed')
+    await page.locator(`#stop-${LUNCH_ID} .body`).click()
+    await sh.waitFor()
+    await sh.locator('.status button', { hasText: 'Done' }).click()
+    const t = await toastWith(page, 'Done: Lunch in Monti')
+    assert(await t.getByRole('button', { name: /^Log €14\b/ }).count() === 1, `no Log €14 on the Done toast: ${flat(await t.innerText())}`)
+    assert(!errors.length, errors.join(' / '))
+    console.log('     "€14" typed in Cost was saved as typed and Done offered Log €14; after Save, Back leads to neither sheet')
   }))
 
 // ---------- the toasts keep clear of the cost pad (wave-2 fix) ----------
