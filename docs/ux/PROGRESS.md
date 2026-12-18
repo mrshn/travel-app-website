@@ -21,7 +21,7 @@ public log: what is done, what comes next, and where to pick it up again. Decisi
 
 ## Current position
 
-Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03, 10. In progress: 13, 05. Next: 06 and 09, after 13.
+Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03, 10, 05. In progress: 13. Next: 06 and 09, after 13.
 
 ## Phases
 
@@ -60,3 +60,4 @@ Each slice is one `--no-ff` merge on `main`: `git revert -m 1 <merge>` undoes it
 | 12 | SOS reads in the dark, and Take me home goes where you sleep | `ux/12-sos-home` | Merged after 3 of 3 judges; 112 card 2.46:1 to 6.6:1 in dark; Take me home checked to go to the pin, offline |
 | 03 | A calm update notice: no reload without a tap | `ux/03-calm-update` | Merged after 2 of 3 judges (the third asked to see the new Settings row, which no first-screen shot showed; captured and checked before the merge); five two-build e2e checks. The gate of a later merge then showed U5 depending on prerender timing (its build B kept one page's old revision); the test was fixed on the branch and merged second |
 | 10 | Install guidance on iPhone, and the installed app opens where you are | `ux/10-install-launch` | Merged after 3 of 3 judges; 13 new landing checks, including the installed launch staying on Home while Sign in again shows |
+| 05 | Now fits above the tab bar, and Plans changed is in reach | `ux/05-now-fits` | Merged after 3 of 3 judges; Plans changed, the Next card and Take me home checked above the tab bar with iPhone insets; Running late's apply button pinned |

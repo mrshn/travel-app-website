@@ -2,6 +2,7 @@
 /**
  * Now's way into Plans changed (spec 5.12): a quiet row that opens ?changed=1. During the trip it sits under the Next
  * card; before the trip, under the countdown from the day before it starts (when a flight can still go wrong).
+ * One 56 px row: the title and its line run on as one text, so on a 390 px phone it takes two lines, not three.
  */
 const props = defineProps<{ phase: 'before' | 'during' }>()
 const v = useTripView()
@@ -25,8 +26,7 @@ function open() {
   <button v-if="show" type="button" class="pcl card" :class="`ph-${phase}`" @click="open">
     <span class="ic" aria-hidden="true"><AppIcon name="lifebuoy" /></span>
     <span class="tx">
-      <b>{{ title }}</b>
-      <span class="small muted">{{ sub }}</span>
+      <b>{{ title }}</b> <span class="sub">{{ sub }}</span>
     </span>
     <AppIcon name="chevr" class="chev" />
   </button>
@@ -38,7 +38,9 @@ function open() {
 .pcl:active { background: var(--surface-2); }
 .ph-before { margin-bottom: 16px; }
 .ic { flex: none; width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--warn-soft); color: var(--warn); }
-.tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.3; }
-.tx b { font-size: 15px; font-weight: 650; }
+.tx { flex: 1 1 auto; min-width: 0; font-size: 15px; line-height: 1.3; }
+.tx b { font-weight: 650; }
+.sub { font-size: 14px; color: var(--fg-2); }
+.pcl:focus-visible { outline-offset: -3px; }
 .chev { flex: none; color: var(--fg-3); }
 </style>

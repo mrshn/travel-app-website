@@ -795,7 +795,118 @@ try {
       assert(order, 'the card is not right under the Next card')
       await noPageErrors(errors)
     })
+    // UX05: before the night stop starts, Getting back is one 56 px row that opens in place.
+    await check('UX05 at Sat 22:00 Getting back is one row "Late night · Getting back · Last metro ~01:30"; it opens in place to its three actions', async () => {
+      const hc = page.locator('.hc')
+      const row = hc.getByRole('button', { name: /^Late night · Getting back/ })
+      assert(flat(await row.innerText()) === 'Late night · Getting back · Last metro ~01:30', flat(await row.innerText()))
+      assert(await row.getAttribute('aria-expanded') === 'false', 'the row is open')
+      const h = (await hc.boundingBox()).height
+      assert(h >= 55 && h <= 60, `the row is ${h} px tall`)
+      assert(!(await hc.getByRole('link', { name: 'Take me home' }).isVisible()), '"Take me home" shows while folded')
+      await row.click()
+      assert(await row.getAttribute('aria-expanded') === 'true', 'the row did not open')
+      for (const name of ['Take me home', 'Call a taxi · 060609']) assert(await hc.getByRole('link', { name }).isVisible(), `no "${name}"`)
+      assert(await hc.getByRole('button', { name: 'Show the driver' }).isVisible(), 'no "Show the driver"')
+      assert(flat(await hc.innerText()).includes('Your hostel, Castro Pretorio, 00185 Roma (example area)'), 'no address')
+      await row.click()
+      assert(!(await hc.getByRole('link', { name: 'Take me home' }).isVisible()), 'the row did not fold again')
+      await noPageErrors(errors)
+    })
     await ctx.close()
+  }
+
+  // ---------- UX05: Now fits above the tab bar ----------
+  {
+    const { ctx, page, errors } = await scenario({ at: FRI_1640 })
+    await check('UX05 at Fri 16:40 the sunset is plain text on the clock line ("in Rome · Sunset 18:38"), with no strip of its own', async () => {
+      const line = flat(await page.locator('.clockrow').innerText())
+      assert(line === '16:40 in Rome · Sunset 18:38', `clock line "${line}"`)
+      assert(!(await page.locator('.alerts').count()), 'a strip shows above the money row')
+    })
+    await check('UX05 at Fri 16:40 on 390 x 844 "Plans changed?" is one 56 px row, wholly above the tab bar', async () => {
+      const r = await page.evaluate(() => {
+        const l = document.querySelector('.pcl').getBoundingClientRect()
+        return { h: l.height, bottom: l.bottom, bar: document.querySelector('nav.tabbar').getBoundingClientRect().top }
+      })
+      assert(r.h <= 57, `the row is ${r.h} px tall`)
+      assert(r.bottom <= r.bar, `the row ends at ${r.bottom}, the tab bar starts at ${r.bar}`)
+      await noPageErrors(errors)
+    })
+    await ctx.close()
+  }
+  {
+    // Thu 23:40: two heads-ups at once. The first shows, cut at two lines with More; the other folds away.
+    const { ctx, page, errors } = await scenario({ at: '2026-10-08T23:40' })
+    await check('UX05 two heads-ups: the first is cut at two lines and More opens it in place; "1 more heads-up" shows the other', async () => {
+      const alerts = page.locator('.alerts')
+      await alerts.waitFor()
+      assert(await alerts.locator('.alert').count() === 1, 'more than the first heads-up shows')
+      const text = alerts.locator('.al-t').first()
+      assert(flat(await text.innerText()).startsWith('Have your passport'), flat(await text.innerText()))
+      const lines = () => text.evaluate(el => Math.round(el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight)))
+      assert(await lines() === 2, `the first heads-up takes ${await lines()} lines`)
+      const more = alerts.getByRole('button', { name: 'More', exact: true })
+      assert((await more.boundingBox()).height >= 44, 'More is under 44 px tall')
+      await more.click()
+      const less = alerts.getByRole('button', { name: 'Less', exact: true })
+      assert(await less.getAttribute('aria-expanded') === 'true', 'not expanded')
+      assert(await text.evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'still cut')
+      await less.click()
+      const fold = alerts.locator('.more-alerts')
+      assert(flat(await fold.innerText()) === '1 more heads-up', flat(await fold.innerText()))
+      await fold.click()
+      assert(await alerts.locator('.alert').count() === 2, 'the other heads-up does not show')
+      assert(flat(await fold.innerText()) === 'Hide' && await fold.getAttribute('aria-expanded') === 'true', 'no Hide')
+      await fold.click()
+      assert(await alerts.locator('.alert').count() === 1, 'the heads-ups did not fold')
+      await noPageErrors(errors)
+    })
+    await ctx.close()
+  }
+  {
+    const { ctx, page, errors } = await scenario({ at: '2026-10-09T23:40' })
+    await check('UX05 at Fri 23:40 (the night stop on) the whole Getting back card shows, and the metro heads-up steps aside for its last-metro line', async () => {
+      const hc = page.locator('.hc')
+      await hc.waitFor()
+      assert(!(await hc.getByRole('button', { name: /^Late night · Getting back/ }).count()), 'Getting back is folded')
+      assert(flat(await hc.innerText()).includes('Last metro ~01:30'), 'no last-metro line')
+      assert(!(await page.locator('.alerts', { hasText: 'The metro runs until about 01:30 tonight.' }).count()), 'the metro heads-up still shows')
+      await noPageErrors(errors)
+    })
+    await ctx.close()
+  }
+  // Reach (ruling 13): Plans changed and the Next card at 16:40, the Next card at 08:05 and Take me home at 23:40
+  // are tappable at their centre above the tab bar, with no scrolling, on a plain phone and on installed iPhones.
+  for (const [width, height, safe] of [[390, 844], [390, 844, [47, 34]], [393, 852, [59, 34]]]) {
+    for (const [at, want] of [[FRI_1640, ['.pcl', '.next']], ['2026-10-10T08:05', ['.next']], ['2026-10-09T23:40', ['.hc a.btn.primary']]]) {
+      const { ctx, page, errors } = await scenario({ at, width, height })
+      await check(`UX05 reach at ${at.slice(5)} on ${width} x ${height}${safe ? ` with safe areas ${safe.join('/')}` : ''}: ${want.join(', ')} tappable above the tab bar`, async () => {
+        if (safe) {
+          await page.evaluate(([t, b]) => {
+            document.documentElement.style.setProperty('--safe-t', `${t}px`)
+            document.documentElement.style.setProperty('--safe-b', `${b}px`)
+          }, safe)
+          await sleep(150)
+        }
+        await page.locator(want[0]).waitFor()
+        const miss = await page.evaluate((sels) => {
+          const bar = document.querySelector('nav.tabbar')?.getBoundingClientRect().top ?? innerHeight
+          return sels.filter((sel) => {
+            const el = document.querySelector(sel)
+            if (!el) return true
+            const r = el.getBoundingClientRect()
+            const x = r.left + r.width / 2
+            const y = r.top + r.height / 2
+            const hit = document.elementFromPoint(x, y)
+            return y >= bar || !hit || !(hit === el || el.contains(hit))
+          })
+        }, want)
+        assert(!miss.length, `not tappable without scrolling: ${miss.join(', ')}`)
+        await noPageErrors(errors)
+      })
+      await ctx.close()
+    }
   }
 
   for (const [at, why] of [['2026-10-12T21:30', 'Mon 12 Oct 21:30 (the last day)'], ['2026-10-13T01:45', 'Tue 13 Oct 01:45 (still the last day)'], ['2026-10-09T20:30', 'Fri 20:30 (before 21:00)']]) {
