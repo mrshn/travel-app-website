@@ -26,6 +26,8 @@ const flat = s => String(s ?? '').replace(/\s+/g, ' ').trim()
 /** U+2014, written by its code so this file never holds one. */
 const EM_DASH = String.fromCharCode(0x2014)
 const sleep = ms => new Promise(r => setTimeout(r, ms))
+/** What the update notice says (app/plugins/pwa-update.client.ts). */
+const NOTICE = 'A new version is ready. Update it in Settings when you\'re done.'
 
 /** The jobs of the landing page's feature cards, in order (spec D38, and Together of docs/design/2026-10-14-together.md). */
 const FEATURES = [
@@ -642,9 +644,6 @@ finally {
   await srv?.close()
 }
 
-/** What the update notice says (app/plugins/pwa-update.client.ts). */
-const NOTICE = 'A new version is ready. Update it in Settings when you\'re done.'
-
 /** Every file under a folder, as paths relative to it. */
 function filesIn(dir, rel = '') {
   return readdirSync(join(dir, rel)).flatMap((f) => {
@@ -703,7 +702,9 @@ function twoBuilds() {
 async function newVersionChecks() {
   await check('U1 the built app has no outdated-build poll (builds/latest.json), and its service worker waits: skipWaiting only on a message, clientsClaim kept', async () => {
     const out = join(ROOT, '.output/public')
-    const polls = filesIn(out).filter(f => f.endsWith('.js') && readFileSync(join(out, f), 'utf8').includes('builds/latest.json'))
+    // The app's own scripts. The service worker lists the file _nuxt/builds/latest.json among those it keeps, which is
+    // no poll.
+    const polls = filesIn(out).filter(f => f.startsWith('_nuxt/') && f.endsWith('.js') && readFileSync(join(out, f), 'utf8').includes('builds/latest.json'))
     assert(!polls.length, `builds/latest.json in ${polls.join(', ')}`)
     const sw = readFileSync(join(out, 'sw.js'), 'utf8')
     assert(sw.split('skipWaiting()').length === 2 && /"SKIP_WAITING"===\w+\.data\.type&&self\.skipWaiting\(\)/.test(sw), 'skipWaiting outside the SKIP_WAITING message')

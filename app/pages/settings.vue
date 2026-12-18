@@ -134,7 +134,11 @@ function updateNow() {
     return
   }
   updating.value = true
-  // The waiting version takes over and the page reloads into it. If it does not within a while, the button comes back.
+  // The waiting version takes over and the page reloads into it, after this tap only. The PWA module reloads only a
+  // page that opened under an older version, so a page from the very first visit reloads here; running on with the
+  // old scripts under the new version could load files that no longer match. If nothing happens within a while, the
+  // button comes back.
+  navigator.serviceWorker?.addEventListener('controllerchange', () => window.location.reload(), { once: true })
   void $pwa.updateServiceWorker(true)
   setTimeout(() => {
     updating.value = false
