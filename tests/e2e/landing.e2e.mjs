@@ -26,6 +26,12 @@ const flat = s => String(s ?? '').replace(/\s+/g, ' ').trim()
 /** U+2014, written by its code so this file never holds one. */
 const EM_DASH = String.fromCharCode(0x2014)
 const sleep = ms => new Promise(r => setTimeout(r, ms))
+/** The page background of each theme (--bg in main.css). */
+const PAGE_BG = { light: 'rgb(242, 243, 240)', dark: 'rgb(17, 19, 21)' }
+
+/** The height of the element `loc` points at, in CSS px. */
+const heightOf = async loc => (await loc.boundingBox())?.height ?? 0
+
 /** What the update notice says (app/plugins/pwa-update.client.ts). */
 const NOTICE = 'A new version is ready. Update it in Settings when you\'re done.'
 
@@ -1057,9 +1063,6 @@ async function newVersionChecks() {
   }
 }
 
-/** The page background of each theme (--bg in main.css). */
-const PAGE_BG = { light: 'rgb(242, 243, 240)', dark: 'rgb(17, 19, 21)' }
-
 /** A phone (signed in unless `signedOut`) with a theme chosen in Settings: travel:theme holds 'light' or 'dark'. */
 async function themed(theme, opts = {}) {
   // The phone's own setting is the other one, so only the stored choice can explain the colours.
@@ -1072,9 +1075,6 @@ async function themed(theme, opts = {}) {
   }, theme)
   return d
 }
-
-/** The height of the element `loc` points at, in CSS px. */
-const heightOf = async loc => (await loc.boundingBox())?.height ?? 0
 
 /**
  * E1 to E5 (docs/ux/decisions.md, slice 15): every first and last screen says where you are and offers one way forward,
