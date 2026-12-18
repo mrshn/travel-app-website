@@ -566,9 +566,10 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
 .key .i { width: 24px; height: 24px; }
 .line { font-size: 13.5px; line-height: 1.4; }
 .m-add .line { min-height: 20px; }
-/* 320 px phones: room for two lines, so the tiles never move when the hint changes or wraps. */
+/* 320 px phones: room for two lines, so the tiles never move when the hint changes or wraps. It takes 4 px of
+   each gap around it, so the tiles still end above the tab bar on a 320 x 640 phone (C2). */
 @media (max-width: 359px) {
-  .m-add .line { min-height: 2.8em; }
+  .m-add .line { min-height: 2.8em; margin: -4px 0; display: grid; align-content: center; }
 }
 /* Rendered even while empty (an empty inline box takes no room): a live region that appears only with its
    message is not read out reliably. */
@@ -578,7 +579,8 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
 .cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .cat {
   min-height: 48px;
-  padding: 4px 4px;
+  /* 3.5 + 1.5 px: the same 5 px above and below the content as before the border grew. */
+  padding: 3.5px 4px;
   border-radius: 12px;
   /* 1.5 px always (transparent until armed), so arming changes a colour and never the size. */
   border: 1.5px solid transparent;
