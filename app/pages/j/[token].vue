@@ -136,6 +136,9 @@ useHead({ title: computed(() => (trip.value ? `Join ${title.value} · Travels` :
       <p class="muted">
         Ask the person who sent it for a new one.
       </p>
+      <NuxtLink to="/" class="btn primary j-home">
+        Open Travels
+      </NuxtLink>
     </section>
 
     <section v-else-if="!trip" class="card pad j-msg">
@@ -181,6 +184,9 @@ useHead({ title: computed(() => (trip.value ? `Join ${title.value} · Travels` :
           <p class="j-note">
             <AppIcon name="alert" size="sm" /><span>This link was reset. Ask {{ fromFirst }} for a new one.</span>
           </p>
+          <NuxtLink to="/" class="btn primary j-home">
+            Open Travels
+          </NuxtLink>
         </template>
 
         <template v-else>
@@ -257,6 +263,8 @@ useHead({ title: computed(() => (trip.value ? `Join ${title.value} · Travels` :
 .j-acts .btn { white-space: normal; text-align: center; }
 .j-note { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--warn-soft); color: var(--fg); font-size: 14.5px; font-weight: 550; }
 .j-note .i { flex: none; margin-top: 2px; color: var(--warn); }
+/* The way out of a link that doesn't work: the whole width, 48 px, under the thumb. */
+.j-home { align-self: stretch; min-height: 48px; margin-top: 8px; font-size: 16px; border-radius: 14px; }
 .msg { padding: 8px 10px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-weight: 600; }
 .msg:empty { display: none; }
 </style>

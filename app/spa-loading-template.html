@@ -1,0 +1,26 @@
+<style>
+/* Travels' loading screen (Nuxt shows it until the app mounts, then removes it): the page background in the saved
+   theme, and the app's mark, which comes in only 400 ms after the load began, so a fast start is a calm empty page.
+   The theme (data-theme on <html>) and the 400 ms (data-late here) are set by the tiny script at the top of the page
+   head (nuxt.config.ts), which runs before any styles load. Inline only: no fonts, no other host, no script here, so
+   nothing waits on it. Removed with this element, so none of it outlives the start. */
+html { background: #F2F3F0; }
+html[data-theme="dark"] { background: #111315; color-scheme: dark; }
+#travels-loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); background: #F2F3F0; }
+html[data-theme="dark"] #travels-loading { background: #111315; }
+/* Once the app has drawn anything, this screen is gone even if Nuxt has not removed it yet. */
+#__nuxt:not(:empty) ~ #__nuxt-loader { display: none; }
+#travels-loading svg { width: 64px; height: 64px; opacity: 0; transform: scale(.94); transition: opacity .35s ease-out, transform .35s ease-out; }
+#travels-loading[data-late] svg { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  #travels-loading svg { transform: none; transition: none; }
+}
+</style>
+<div id="travels-loading" aria-hidden="true">
+  <svg viewBox="0 0 64 64" width="64" height="64">
+    <rect width="64" height="64" rx="15" fill="#8A1538" />
+    <path d="M19 49V31a13 13 0 0 1 26 0v18" fill="none" stroke="#E3B545" stroke-width="5" stroke-linecap="round" />
+    <path d="M13 49h38" fill="none" stroke="#E3B545" stroke-width="5" stroke-linecap="round" />
+    <circle cx="32" cy="32" r="5.2" fill="#F5ECD5" />
+  </svg>
+</div>

@@ -21,7 +21,7 @@ public log: what is done, what comes next, and where to pick it up again. Decisi
 
 ## Current position
 
-Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03, 10, 05 (and its polish), 13, 06. Also merged: 02b. In progress: 09, and rank 15 (honest first and last screens).
+Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08 (and its polish), 12, 03, 10, 05 (and its polish), 13, 06. Also merged: 02b and 15. In progress: 09.
 
 ## Phases
 
@@ -64,3 +64,4 @@ Each slice is one `--no-ff` merge on `main`: `git revert -m 1 <merge>` undoes it
 | 13 | Offline and sync said in words that stay true | `ux/13-offline-words` | Merged after 3 of 3 judges; no number in any sync or offline copy; useCloud only read |
 | 06 | During the trip, what you have done and booked is one glance away | `ux/06-bookings-more` | Merged after 3 of 3 judges; before the trip both screens are unchanged; unticking a done item offers Undo |
 | 02b | Now's Directions says where it goes (a follow-up on what a judge of 02 noticed) | `ux/02b-directions-says-where` | Merged after 3 of 3 judges; the label reads "To Pantheon" when Directions leads to the next stop |
+| 15 | Honest first and last screens (rank 15 of the plan, built because time remained) | `ux/15-honest-screens` | Merged after 3 of 3 judges; the 404, a trip still arriving, dead invite links and the loading screen each say where you are and offer one way forward |
