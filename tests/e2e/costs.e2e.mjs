@@ -385,7 +385,7 @@ await test('C2 on /costs, 3 . 5 0 then Food adds €3.50 as Food for Friday; it 
     assert(await amountOf(pad) === '€3.50', `amount ${await amountOf(pad)}`)
     assert(await catButton(pad, 'Food').getAttribute('aria-label') === 'Save €3.50 as Food', `name: ${await catButton(pad, 'Food').getAttribute('aria-label')}`)
     // With an amount the pad says what a tap does, the tiles look ready, and nothing moves.
-    assert(flat(await pad.locator('.line').innerText()) === 'Tap what it was for to save €3.50', `armed hint: ${flat(await pad.locator('.line').innerText())}`)
+    assert(flat(await pad.locator('.line').innerText()) === 'Tap what it was for to save €3.50.', `armed hint: ${flat(await pad.locator('.line').innerText())}`)
     assert(await borderOf() !== plainBorder, 'the tiles did not take the armed look')
     assert(JSON.stringify(await tileTops()) === JSON.stringify(tops), `the tiles moved: ${tops} to ${await tileTops()}`)
     await catButton(pad, 'Food').click()
@@ -567,7 +567,7 @@ await test('C8 the stop sheet shows Costs here in its first screen; Add a cost p
     // The ring is said aloud too; the other tiles keep their plain names.
     assert(await catButton(sh, 'Sights').getAttribute('aria-label') === 'Save €18.00 as Sights, suggested', `name: ${await catButton(sh, 'Sights').getAttribute('aria-label')}`)
     assert(await catButton(sh, 'Food').getAttribute('aria-label') === 'Save €18.00 as Food', `name: ${await catButton(sh, 'Food').getAttribute('aria-label')}`)
-    assert(flat(await sh.locator('.line').innerText()) === 'Tap what it was for to save €18.00', `hint: ${flat(await sh.locator('.line').innerText())}`)
+    assert(flat(await sh.locator('.line').innerText()) === 'Tap what it was for to save €18.00.', `hint: ${flat(await sh.locator('.line').innerText())}`)
     const url = new URL(page.url())
     assert(url.searchParams.get('cost') === 'new' && url.searchParams.get('for') === `stop:${CASTEL}` && url.searchParams.get('cday') === 'fri' && url.searchParams.get('stop') === CASTEL, `url ${url.search}`)
     await shot(page, 'cost-sheet-add-castel-390')

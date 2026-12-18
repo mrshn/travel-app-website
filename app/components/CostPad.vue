@@ -254,7 +254,7 @@ const previewLine = computed(() => {
 
 /** Add mode with an amount typed: a category tap saves it, so the tiles look ready and the hint says so. */
 const armed = computed(() => props.mode === 'add' && amount.value !== null)
-const hint = computed(() => (armed.value ? `Tap what it was for to save ${moneyExact(amount.value!, cur.value)}` : 'Type the amount, then tap what it was for.'))
+const hint = computed(() => (armed.value ? `Tap what it was for to save ${moneyExact(amount.value!, cur.value)}.` : 'Type the amount, then tap what it was for.'))
 
 function catName(c: CostCat): string {
   const label = COST_META[c].label
@@ -461,6 +461,9 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
   --pad-ring: #8F6A14;
   /* Stay's grey icon in light: as dark as its neighbours, so the tile doesn't look disabled. */
   --pad-stay: #6B747A;
+  /* The armed tiles' border: 3:1 or more against the tile in both themes, but lighter and thinner than the gold
+     ring, so a suggested tile still stands out once every tile is bordered. */
+  --pad-armed: #7A8288;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -608,7 +611,7 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
 .cat span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat:active { transform: scale(.97); }
 /* An amount is typed: a tap saves it. The tiles keep their tint and get a border, so they look ready. */
-.armed .cat { border-color: var(--fg-2); }
+.armed .cat { border-color: var(--pad-armed); }
 .cat.ring, .armed .cat.ring { border-color: var(--pad-ring); box-shadow: 0 0 0 1.5px var(--pad-ring); }
 .cat[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 .cat[aria-pressed="true"] .i { color: currentColor; }
@@ -631,9 +634,10 @@ if (typeof document !== 'undefined') useEventListener(document, 'keydown', onKey
 </style>
 
 <style>
-/* Dark theme: the stock gold rim already has 3:1 and more on the dark tile, and Stay keeps its own grey. */
-:root[data-theme="dark"] .cost-pad { --pad-ring: var(--gold-rim); --pad-stay: var(--c-rest); }
+/* Dark theme: the stock gold rim already has 3:1 and more on the dark tile, and Stay keeps its own grey. The armed
+   border is 3.6:1 on the dark tile, well under the ring's 7.7:1. */
+:root[data-theme="dark"] .cost-pad { --pad-ring: var(--gold-rim); --pad-stay: var(--c-rest); --pad-armed: #767E84; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .cost-pad { --pad-ring: var(--gold-rim); --pad-stay: var(--c-rest); }
+  :root:not([data-theme="light"]) .cost-pad { --pad-ring: var(--gold-rim); --pad-stay: var(--c-rest); --pad-armed: #767E84; }
 }
 </style>
