@@ -806,6 +806,8 @@ try {
     // The first save of the offline spell says it is kept on this phone, in its own line; the next one doesn't.
     const tick = async () => {
       const before = await page.locator('.toasts .toast', { hasText: 'Booked. One less thing.' }).count()
+      // The list ignores a second tap within 0.5 s (a double tap), so each tick waits that out.
+      await page.waitForTimeout(600)
       await page.locator('article.bk:not(.done) label.bk-check').first().click()
       const t = page.locator('.toasts .toast', { hasText: 'Booked. One less thing.' }).nth(before)
       await t.waitFor()
