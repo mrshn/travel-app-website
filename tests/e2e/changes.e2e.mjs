@@ -644,8 +644,12 @@ await test('P15 the shift\'s Undo survives three quick plain toasts, and still w
     await toastWith(page, 'Moved 7 stops by 30 min')
     const t0 = Date.now()
     await sh.waitFor({ state: 'detached' })
-    sh = await step(page, 'flight')
-    // Three copies in a row, from the keyboard (the button can sit under the toasts, and a tap there waits).
+    // The flight card and its Copy button can sit under the toasts (a tap there waits for them): the keyboard reaches them.
+    sh = await openChanged(page)
+    await card(page, 'flight').focus()
+    await page.keyboard.press('Enter')
+    await sh.locator('.step-h').waitFor()
+    await sleep(200)
     const copy = sh.locator('.msg').first().getByRole('button', { name: 'Copy' })
     await copy.focus()
     for (let i = 0; i < 3; i++) await page.keyboard.press('Enter')
