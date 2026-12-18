@@ -1,6 +1,12 @@
 <script setup lang="ts">
 // Apply the saved theme early.
 useTheme()
+
+// iOS Safari applies :active (the press feedback on buttons, rows and tabs) only once the page listens for touches.
+// A passive listener that does nothing turns it on without slowing scrolling.
+function noop() {}
+onMounted(() => document.addEventListener('touchstart', noop, { passive: true }))
+onBeforeUnmount(() => document.removeEventListener('touchstart', noop))
 </script>
 
 <template>

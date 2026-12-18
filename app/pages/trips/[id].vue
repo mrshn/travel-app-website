@@ -139,7 +139,7 @@ useHead({ title: computed(() => (trip.value ? `${trip.value.title} · Travels` :
         <span class="grow" />
         <span v-if="!online" class="chip t-warn offline" title="Your plan, map pins and notes still work offline"><AppIcon name="signal-off" /><span class="off-t">Offline</span></span>
         <TogetherButton />
-        <NuxtLink v-if="trip.sos?.length" :to="`/trips/${trip.id}/sos`" class="sosbtn hit" aria-label="Emergency numbers">
+        <NuxtLink v-if="trip.sos?.length" :to="`/trips/${trip.id}/sos`" class="sosbtn hit" aria-label="SOS, emergency numbers">
           <AppIcon name="phone" size="xs" />SOS
         </NuxtLink>
       </div>
@@ -206,9 +206,8 @@ useHead({ title: computed(() => (trip.value ? `${trip.value.title} · Travels` :
   top: 0;
   z-index: 50;
   padding-top: var(--safe-t);
-  background: color-mix(in srgb, var(--bg) 95%, transparent);
-  backdrop-filter: saturate(1.4) blur(14px);
-  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  /* Solid, no blur: nothing scrolls into view behind the header, and it costs nothing to paint while scrolling. */
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 .top-in { max-width: var(--page-max); margin: 0 auto; height: var(--top-h); display: flex; align-items: center; gap: 8px; padding: 0 12px 0 6px; }
@@ -236,15 +235,16 @@ useHead({ title: computed(() => (trip.value ? `${trip.value.title} · Travels` :
   padding: 6px 6px var(--safe-b);
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  backdrop-filter: saturate(1.4) blur(16px);
-  -webkit-backdrop-filter: saturate(1.4) blur(16px);
+  /* Solid, no blur, with a hairline top edge: page text never shows through the bar. */
+  background: var(--surface);
   border-top: 1px solid var(--line);
 }
 .tb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 44px; min-height: 44px; text-decoration: none; color: var(--fg-2); font-size: 11.5px; font-weight: 650; border-radius: 14px; }
 .tb .ic { position: relative; display: grid; place-items: center; width: 56px; max-width: 100%; height: 30px; border-radius: 999px; transition: background .2s ease, color .2s ease; }
-.tb[aria-current="page"] { color: var(--accent); }
+.tb[aria-current="page"] { color: var(--accent); font-weight: 750; }
 .tb[aria-current="page"] .ic { background: var(--accent-soft); }
+/* Press feedback on touch-down: the pill behind the icon, no scale. */
+.tb:active:not([aria-current="page"]) .ic { background: var(--surface-2); }
 .dotlive { position: absolute; top: 3px; right: 14px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); border: 2px solid var(--surface); }
 
 /* Narrow phones: the offline chip keeps its icon, and says "Offline" to screen readers only. */
@@ -252,12 +252,15 @@ useHead({ title: computed(() => (trip.value ? `${trip.value.title} · Travels` :
   .offline { padding: 2px 7px; }
   .off-t { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 }
+@media (hover: hover) and (min-width: 900px) {
+  .tt:hover { color: var(--fg); }
+}
 @media (min-width: 900px) {
   .top-in { padding: 0 20px 0 10px; gap: 12px; }
   .tabbar { display: none; }
   .tabs-top { display: flex; gap: 4px; margin-left: 18px; padding: 4px; border-radius: 14px; background: var(--surface-2); }
   .tt { display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 10px; text-decoration: none; color: var(--fg-2); font-weight: 650; font-size: 14px; }
-  .tt:hover { color: var(--fg); }
+  .tt:active { color: var(--fg); }
   .tt[aria-current="page"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
 }
 </style>

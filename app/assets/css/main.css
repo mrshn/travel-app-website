@@ -9,7 +9,10 @@
   --surface: #FFFFFF;
   --surface-2: #E8EAE5;
   --surface-3: #DDE0DA;
-  --line: #D6DAD3;
+  /* Edges that hold in sunlight: --line for card edges and dividers, --line-strong for control boundaries
+     (checkboxes, inputs, selects, ghost buttons, segmented controls) at 3:1 or more on --surface, --bg and --surface-2. */
+  --line: #BCC2BA;
+  --line-strong: #7A817A;
   --fg: #1C2024;
   --fg-2: #4D555C;
   /* Faint text: 4.5:1 or more on --bg, --surface and --surface-2 (was #6F777E, 4.08:1 on --bg). */
@@ -52,7 +55,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #111315; --surface: #1A1E21; --surface-2: #24292D; --surface-3: #2E3439; --line: #33393E;
+    --bg: #111315; --surface: #1A1E21; --surface-2: #24292D; --surface-3: #2E3439; --line: #444B50; --line-strong: #72797F;
     --fg: #ECEEEA; --fg-2: #B2B9BF; --fg-3: #8D959B;
     --accent: #E2718F; --accent-ink: #1B0910; --accent-soft: #3B1D28;
     --gold: #E3B545; --gold-ink: #EBC468; --gold-soft: #3A3120;
@@ -71,7 +74,7 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #111315; --surface: #1A1E21; --surface-2: #24292D; --surface-3: #2E3439; --line: #33393E;
+  --bg: #111315; --surface: #1A1E21; --surface-2: #24292D; --surface-3: #2E3439; --line: #444B50; --line-strong: #72797F;
   --fg: #ECEEEA; --fg-2: #B2B9BF; --fg-3: #8D959B;
   --accent: #E2718F; --accent-ink: #1B0910; --accent-soft: #3B1D28;
   --gold: #E3B545; --gold-ink: #EBC468; --gold-soft: #3A3120;
@@ -90,7 +93,14 @@
 
 /* ---------- base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: calc(var(--top-h) + 16px); }
+/* A focused control never hides behind the header or the tab bar (WCAG 2.4.11). */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: calc(var(--top-h) + var(--safe-t) + 16px);
+  scroll-padding-bottom: calc(var(--tab-h) + var(--safe-b) + 16px);
+}
+@media (min-width: 900px) { html { scroll-padding-bottom: 16px; } }
 body {
   margin: 0;
   background: var(--bg);
@@ -191,7 +201,7 @@ ul, ol { margin: 0; padding: 0; }
 .card.flat { box-shadow: none; }
 .card.soft { background: var(--surface-2); border-color: transparent; box-shadow: none; }
 .card-link { display: block; color: inherit; text-decoration: none; transition: transform .15s ease, box-shadow .15s ease; }
-.card-link:hover { box-shadow: var(--shadow-lg); }
+@media (hover: hover) { .card-link:hover { box-shadow: var(--shadow-lg); } }
 .card-link:active { transform: scale(.992); }
 .divider { height: 1px; background: var(--line); margin: 12px 0; border: 0; }
 
@@ -215,24 +225,26 @@ ul, ol { margin: 0; padding: 0; }
   transition: background .15s ease, color .15s ease, transform .1s ease, box-shadow .15s ease;
   user-select: none;
 }
-.btn:hover { background: var(--surface-3); }
+/* Hover only where there is a real pointer (each rule stays in its place in the cascade): on a phone a tapped
+   button must not stay grey. Press feedback is :active, which app.vue's touchstart listener turns on in iOS Safari. */
+@media (hover: hover) { .btn:hover { background: var(--surface-3); } }
 .btn:active { transform: scale(.97); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); }
-.btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+@media (hover: hover) { .btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); } }
 .btn.ok { background: var(--ok); color: var(--ok-ink); }
-.btn.ok:hover { background: color-mix(in srgb, var(--ok) 88%, #000); }
+@media (hover: hover) { .btn.ok:hover { background: color-mix(in srgb, var(--ok) 88%, #000); } }
 .btn.gold { background: var(--gold); color: #231A04; }
-.btn.ghost { background: transparent; border-color: var(--line); }
-.btn.ghost:hover { background: var(--surface-2); }
+.btn.ghost { background: transparent; border-color: var(--line-strong); }
+@media (hover: hover) { .btn.ghost:hover { background: var(--surface-2); } }
 .btn.plain { background: transparent; }
-.btn.plain:hover { background: var(--surface-2); }
+@media (hover: hover) { .btn.plain:hover { background: var(--surface-2); } }
 .btn.danger { background: var(--bad-soft); color: var(--bad); }
 .btn.on-art { background: var(--glass); border-color: var(--glass-line); color: var(--on-art); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-.btn.on-art:hover { background: rgba(255, 255, 255, .24); }
+@media (hover: hover) { .btn.on-art:hover { background: rgba(255, 255, 255, .24); } }
 /* A sheet's × over its picture: dark glass, so the white cross still reads on light art (3:1 or more). */
 .btn.on-art.close { background: rgba(8, 10, 24, .45); border-color: rgba(255, 255, 255, .3); }
-.btn.on-art.close:hover { background: rgba(8, 10, 24, .6); }
+@media (hover: hover) { .btn.on-art.close:hover { background: rgba(8, 10, 24, .6); } }
 .btn.sm { min-height: 36px; padding: 0 12px; font-size: 14px; border-radius: 10px; gap: 6px; }
 .btn.xs { min-height: 30px; padding: 0 10px; font-size: 13px; border-radius: 9px; gap: 5px; }
 .btn.lg { min-height: 52px; padding: 0 22px; font-size: 16px; border-radius: 14px; }
@@ -271,7 +283,8 @@ ul, ol { margin: 0; padding: 0; }
 .chip.t-you { background: var(--you-soft); color: var(--you); }
 .chip.on-art { background: rgba(8, 10, 24, .45); color: var(--on-art); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .chip.num { font-family: var(--font-data); font-weight: 600; letter-spacing: 0; }
-button.chip { cursor: pointer; }
+button.chip { cursor: pointer; transition: transform .1s ease; }
+button.chip:active, a.chip:active { transform: scale(.97); }
 a.chip { text-decoration: none; }
 .chip.long { white-space: normal; text-align: left; line-height: 1.3; padding-top: 4px; padding-bottom: 4px; }
 /* Pressed toggle chips win over any local chip styling. */
@@ -289,9 +302,8 @@ button.chip[aria-pressed="true"] { background: var(--accent) !important; color: 
 }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; display: inline-block; }
+/* Static: a red dot says "live" without moving while you read. */
 .live-dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; display: inline-block; }
-.live-dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--bad); opacity: 0; animation: ping 1.8s ease-out infinite; }
-@keyframes ping { 0% { transform: scale(.5); opacity: .8; } 100% { transform: scale(1.6); opacity: 0; } }
 
 /* ---------- progress ---------- */
 .bar { position: relative; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; display: flex; }
@@ -313,7 +325,7 @@ button.chip[aria-pressed="true"] { background: var(--accent) !important; color: 
   min-height: 44px;
   padding: 10px 12px;
   border-radius: var(--r-md);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--fg);
   font-size: 16px;
@@ -332,6 +344,8 @@ button.chip[aria-pressed="true"] { background: var(--accent) !important; color: 
   gap: 3px;
   border-radius: 12px;
   background: var(--surface-2);
+  /* Its boundary at 3:1 or more, drawn inside so the control keeps its size. */
+  box-shadow: inset 0 0 0 1px var(--line-strong);
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -366,7 +380,7 @@ button.chip[aria-pressed="true"] { background: var(--accent) !important; color: 
   height: 24px;
   flex: none;
   border-radius: 8px;
-  border: 2px solid var(--line);
+  border: 2px solid var(--line-strong);
   background: var(--surface);
   display: inline-grid;
   place-content: center;
@@ -381,7 +395,9 @@ button.chip[aria-pressed="true"] { background: var(--accent) !important; color: 
 .rows { display: flex; flex-direction: column; }
 .rows > * + * { border-top: 1px solid var(--line); }
 .row-item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-width: 0; color: inherit; text-decoration: none; background: none; border: 0; width: 100%; text-align: left; }
-button.row-item:hover, a.row-item:hover { background: var(--surface-2); }
+@media (hover: hover) { button.row-item:hover, a.row-item:hover { background: var(--surface-2); } }
+/* Press feedback for rows: a background, never a scale (a row that shrinks while you scroll reads as a tap). */
+button.row-item:active, a.row-item:active { background: var(--surface-2); }
 
 /* ---------- horizontal scrollers ---------- */
 .hscroll {
@@ -458,6 +474,40 @@ button.row-item:hover, a.row-item:hover { background: var(--surface-2); }
 .you-dot > b::before { content: ""; position: absolute; left: -14px; top: -40px; width: 28px; height: 32px; background: linear-gradient(0deg, color-mix(in srgb, var(--you) 55%, transparent), transparent); clip-path: polygon(50% 100%, 0 0, 100% 0); }
 @keyframes you-pulse { 0% { transform: scale(.4); opacity: .45; } 100% { transform: scale(1.4); opacity: 0; } }
 .station-lbl { font: 700 10px/1 var(--font-text); color: var(--fg-2); text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface); white-space: nowrap; }
+
+/* Increase Contrast (iOS): secondary text in the main ink, and every edge at control strength. */
+@media (prefers-contrast: more) {
+  :root:is([data-theme], :not([data-theme])) { --fg-2: var(--fg); --fg-3: var(--fg); --line: var(--line-strong); }
+}
+
+/* The installed app, light theme: the status bar is black-translucent (white clock and battery), so a burgundy
+   strip sits behind it over the light page. It takes no space, so nothing else moves. Dark needs none. */
+@media (display-mode: standalone) {
+  :root[data-theme="light"] body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1001;
+    height: env(safe-area-inset-top, 0px);
+    background: #8A1538;
+    pointer-events: none;
+  }
+}
+@media (display-mode: standalone) and (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1001;
+    height: env(safe-area-inset-top, 0px);
+    background: #8A1538;
+    pointer-events: none;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
