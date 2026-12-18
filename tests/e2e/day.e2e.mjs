@@ -382,6 +382,11 @@ try {
       await t.getByRole('button', { name: 'Undo' }).click()
       await shot(page, 'now-preview-1720')
     })
+    await check('UX02 the preview bar says a mark made while previewing is saved ("Preview · Fri 9 Oct 17:20 · marks are saved")', async () => {
+      const text = flat(await page.locator('.pvbar').innerText())
+      assert(text.startsWith('Preview · Fri 9 Oct 17:20 · marks are saved'), `bar reads "${text}"`)
+      assert(await page.locator('.pvbar').getByRole('button', { name: 'Back to live' }).count() === 1, 'no Back to live')
+    })
     await check('preview Fri 17:20: a Plan timeline tick toasts with Undo, and the preview holds', async () => {
       await go(page, 'plan?day=fri')
       await page.locator('#stop-trevi-fountain .tick').click()
@@ -425,6 +430,243 @@ try {
     })
     await check('no page errors on Now at 320 px', () => noPageErrors(errors))
     await ctx.close()
+  }
+
+  // ---------- UX 02: Now gives one instruction, in words (one urgency state for the hero and the Next card) ----------
+  {
+    const FRI = hm => `2026-10-09T${hm}`
+    /** What the hero and the Next card say at a moment, and in which colour and word. */
+    const voice = page => page.evaluate(() => {
+      const t = el => (el ? el.textContent.replace(/\s+/g, ' ').trim() : null)
+      const say = document.querySelector('.hero .say')
+      const leave = document.querySelector('.next .leave')
+      const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+      const probe = (c) => {
+        const i = document.createElement('i')
+        i.style.color = c
+        document.body.appendChild(i)
+        const v = getComputedStyle(i).color
+        i.remove()
+        return v
+      }
+      return {
+        say: t(say),
+        leave: t(leave),
+        heroWord: t(document.querySelector('.hero .ustate')),
+        nextWord: t(document.querySelector('.next .ustate')),
+        sayColor: say && getComputedStyle(say).color,
+        leaveColor: leave && getComputedStyle(leave).color,
+        warn: probe(css('--warn')),
+        bad: probe(css('--bad')),
+        fg: probe(css('--fg')),
+        art: t(document.querySelector('.hero .pic-in')),
+      }
+    })
+    // Leave-by for the Pantheon is 17:05 (17:15, minus the walk and the 5 min buffer): 21, 20, 6, 5, 0 and -1 min.
+    const cases = [
+      ['16:44', 'Pantheon next · leave in 21 min', 'Leave by 17:05 · in 21 min', null, 'fg'],
+      ['16:45', 'Leave in 20 min for Pantheon', 'Leave by 17:05 · in 20 min', 'Leave soon', 'warn'],
+      ['16:59', 'Leave in 6 min for Pantheon', 'Leave by 17:05 · in 6 min', 'Leave soon', 'warn'],
+      ['17:00', 'Leave now for Pantheon', 'Leave by 17:05 · in 5 min', 'Leave now', 'bad'],
+      ['17:05', 'Leave now for Pantheon', 'Leave now', 'Leave now', 'bad'],
+      ['17:06', 'Leave now for Pantheon · 1 min late', 'Leave now · 1 min late', 'Late', 'bad'],
+    ]
+    for (const [hm, say, leave, word, tone] of cases) {
+      const { ctx, page, errors } = await scenario({ at: FRI(hm) })
+      await check(`UX02 at Fri ${hm} the hero says "${say}" and the Next card "${leave}"${word ? `, both "${word}"` : ', no word'}, in one colour`, async () => {
+        await page.locator('.hero .say').waitFor()
+        const v = await voice(page)
+        assert(v.say === say, `hero reads "${v.say}"`)
+        assert(v.leave === leave, `Next card reads "${v.leave}"`)
+        assert(v.heroWord === word && v.nextWord === word, `words: hero "${v.heroWord}", Next "${v.nextWord}"`)
+        assert(v.sayColor === v[tone] && v.leaveColor === v[tone], `colours: hero ${v.sayColor}, Next ${v.leaveColor}, want --${tone} ${v[tone]}`)
+        assert(!/\bmin\b/.test(v.art ?? ''), `a time on the art: "${v.art}"`)
+        await noPageErrors(errors)
+      })
+      await ctx.close()
+    }
+
+    // The live moment: the instruction off the art, worded Skip and Details, and the title opens the stop.
+    {
+      const { ctx, page, errors } = await scenario({ at: FRI_1640 })
+      await check('UX02 at Fri 16:40 Skip and Details are worded buttons; no "..." button and no title-only meaning', async () => {
+        const hero = page.locator('.hero')
+        const skip = hero.getByRole('button', { name: /^Skip / })
+        assert(flat(await skip.innerText()) === 'Skip', `Skip reads "${await skip.innerText()}"`)
+        assert(await hero.getByRole('button', { name: 'Details', exact: true }).count() === 1, 'no Details button')
+        assert(!(await page.getByRole('button', { name: 'Details and feedback' }).count()), 'the old "..." button is there')
+        assert(!(await hero.locator('[title]').count()), 'a control in the hero leans on a title tooltip')
+        assert(await hero.locator('[aria-live="polite"]').count() === 1, 'no polite live region')
+        assert(flat(await hero.locator('[aria-live="polite"]').innerText()) === '', 'the live region speaks on load')
+      })
+      await check('UX02 Details and the hero\'s title open the stop sheet of the stop you are at', async () => {
+        const id = 'ponte-sant-angelo-via-dei-coronari-piazza-navona'
+        await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click()
+        await until('?stop=', async () => (await queryOf(page)).stop === id)
+        await page.goBack()
+        await until('the sheet keys gone', async () => !(await queryOf(page)).stop)
+        await page.locator('.hero .ttl button').click()
+        await until('?stop= from the title', async () => (await queryOf(page)).stop === id)
+        await page.goBack()
+        await until('the sheet keys gone', async () => !(await queryOf(page)).stop)
+      })
+      await check('no page errors (UX02, Fri 16:40)', () => noPageErrors(errors))
+      await ctx.close()
+    }
+
+    // Directions follow the instruction (ruling 8): at 17:10 the line names the Pantheon, so Directions go there.
+    {
+      const { ctx, page, errors } = await scenario({ at: FRI('17:10') })
+      await check('UX02 at Fri 17:10 the hero\'s Directions go to the next stop (the Pantheon), and Done stays for the walk', async () => {
+        const hero = page.locator('.hero')
+        const dir = hero.getByRole('link', { name: 'Directions to Pantheon', exact: true })
+        assert(await dir.count() === 1, 'no "Directions to Pantheon" link in the hero')
+        assert(flat(await dir.innerText()) === 'Directions', `reads "${await dir.innerText()}"`)
+        const url = new URL(await dir.getAttribute('href'))
+        assert(url.searchParams.get('destination') === '41.8986,12.4769', `goes to ${url.searchParams.get('destination')}`)
+        assert(flat(await hero.locator('.ttl').innerText()).startsWith('Ponte'), 'the hero is not the walk')
+        assert(await hero.getByRole('button', { name: 'Done', exact: true }).count() === 1, 'no Done')
+      })
+      await check('UX02 offline at Fri 17:10 the state stays red "Late" and the hero adds "(plan time)"', async () => {
+        await ctx.setOffline(true)
+        await until('(plan time)', async () => flat(await page.locator('.hero .say').innerText()).endsWith('(plan time)'))
+        const v = await voice(page)
+        assert(v.say === 'Leave now for Pantheon · 5 min late (plan time)', `hero reads "${v.say}"`)
+        assert(v.heroWord === 'Late' && v.nextWord === 'Late', `words ${v.heroWord} / ${v.nextWord}`)
+        assert(v.sayColor === v.bad && v.leaveColor === v.bad, 'not red offline')
+        await ctx.setOffline(false)
+      })
+      await check('no page errors (UX02, Fri 17:10)', () => noPageErrors(errors))
+      await ctx.close()
+    }
+
+    // No travel estimate (the next stop has no place): the lines say when it starts. The tip is one line with More.
+    {
+      const { ctx, page, errors } = await scenario({ at: '2026-10-10T08:05' })
+      await check('UX02 at Sat 08:05 (no place to go to) both lines say when the next stop starts, not when to leave', async () => {
+        const v = await voice(page)
+        assert(v.say === 'Colosseum security at 08:15 · in 10 min', `hero reads "${v.say}"`)
+        assert(v.leave === 'Starts at 08:15 · in 10 min', `Next card reads "${v.leave}"`)
+        assert(v.heroWord === 'Leave soon' && v.nextWord === 'Leave soon', `words ${v.heroWord} / ${v.nextWord}`)
+      })
+      await check('UX02 at Sat 08:05 the tip is one line, and More opens it in place', async () => {
+        const tip = page.locator('.hero .tip')
+        const one = await tip.evaluate(el => el.getBoundingClientRect().height < Number.parseFloat(getComputedStyle(el).lineHeight) * 1.5)
+        assert(one, 'the tip is more than one line')
+        const more = page.locator('.hero').getByRole('button', { name: 'More', exact: true })
+        assert(await more.getAttribute('aria-expanded') === 'false', 'More is not collapsed')
+        const box = await more.boundingBox()
+        assert(box && box.height >= 44, `More is ${box?.height} px tall`)
+        const url = page.url()
+        await more.click()
+        const less = page.locator('.hero').getByRole('button', { name: 'Less', exact: true })
+        await less.waitFor()
+        assert(await less.getAttribute('aria-expanded') === 'true', 'not expanded')
+        assert(await tip.evaluate(el => el.getBoundingClientRect().height > Number.parseFloat(getComputedStyle(el).lineHeight) * 1.5), 'the tip did not open')
+        assert(page.url() === url, 'More navigated')
+        await less.click()
+      })
+      await check('no page errors (UX02, Sat 08:05)', () => noPageErrors(errors))
+      await ctx.close()
+    }
+
+    // Time to go with no address: "Where to meet" opens the details, under the option's meeting point.
+    {
+      const { ctx, page, errors } = await scenario({ at: FRI('21:20') })
+      await check('UX02 at Fri 21:20 Time to go reads "Starts at 21:30 · in 10 min" and offers "Where to meet" under the meeting point', async () => {
+        const hero = page.locator('.hero')
+        const v = await voice(page)
+        assert(v.say === 'Starts at 21:30 · in 10 min', `hero reads "${v.say}"`)
+        assert(v.heroWord === 'Leave soon', `word ${v.heroWord}`)
+        assert(!(await hero.getByRole('link', { name: /^Directions/ }).count()), 'Directions with no place')
+        const meet = hero.locator('.meet')
+        assert(flat(await meet.innerText()).startsWith('Meet at The Highlander Pub'), `meeting line "${flat(await meet.innerText())}"`)
+        const btn = hero.getByRole('button', { name: 'Where to meet', exact: true })
+        const [m, b] = [await meet.boundingBox(), await btn.boundingBox()]
+        assert(m && b && m.y + m.height <= b.y, 'the meeting point is not above the button')
+        await btn.click()
+        await until('?stop=pick-frinight', async () => (await queryOf(page)).stop === 'pick-frinight')
+        await page.goBack()
+        await until('the sheet keys gone', async () => !(await queryOf(page)).stop)
+      })
+      await check('no page errors (UX02, Fri 21:20)', () => noPageErrors(errors))
+      await ctx.close()
+    }
+    {
+      const { ctx, page, errors } = await scenario({ at: FRI('23:40') })
+      await check('UX02 at Fri 23:40 (at the crawl, nothing next) the hero shows the time left and no "Where to meet"', async () => {
+        const hero = page.locator('.hero')
+        const v = await voice(page)
+        assert(v.say === '1 h 50 min left', `hero reads "${v.say}"`)
+        assert(v.heroWord === null && v.sayColor === v.fg, `word ${v.heroWord}, colour ${v.sayColor}`)
+        assert(!(await hero.getByRole('button', { name: 'Where to meet' }).count()), '"Where to meet" at the meeting point')
+        assert(await hero.getByRole('button', { name: 'Done', exact: true }).count() === 1, 'no Done')
+        await noPageErrors(errors)
+      })
+      await ctx.close()
+    }
+
+    // Reach (ruling 13): Done, Directions, Skip, Details and the Next card's leave line are above the tab bar, with
+    // no scrolling, on a plain 390 x 844 phone and on installed iPhones (notch and home bar simulated, as costs C2).
+    for (const [width, height, safe] of [[390, 844], [390, 844, [47, 34]], [393, 852, [59, 34]]]) {
+      for (const at of [FRI_1640, FRI('17:10'), '2026-10-10T08:05']) {
+        const { ctx, page, errors } = await scenario({ at, width, height })
+        await check(`UX02 reach at ${at.slice(5)} on ${width} x ${height}${safe ? ` with safe areas ${safe.join('/')}` : ''}: the hero's buttons and the leave line are tappable above the tab bar`, async () => {
+          if (safe) {
+            await page.evaluate(([t, b]) => {
+              document.documentElement.style.setProperty('--safe-t', `${t}px`)
+              document.documentElement.style.setProperty('--safe-b', `${b}px`)
+            }, safe)
+            await sleep(150)
+          }
+          await page.locator('.next .leave').waitFor()
+          const miss = await page.evaluate(() => {
+            const bar = document.querySelector('nav.tabbar')?.getBoundingClientRect().top ?? innerHeight
+            const top = document.querySelector('.hero').closest('.page').getBoundingClientRect().top
+            const hero = document.querySelector('.hero')
+            const named = [...hero.querySelectorAll('.acts .btn')].map(el => [el.textContent.trim(), el])
+            const want = [...['Done', 'Directions', 'Skip', 'Details'].map(n => [n, named.find(([t]) => t === n)?.[1]]), ['the leave line', document.querySelector('.next .leave')]]
+            return want.filter(([, el]) => {
+              if (!el) return true
+              const r = el.getBoundingClientRect()
+              const x = r.left + r.width / 2
+              const y = r.top + r.height / 2
+              const hit = document.elementFromPoint(x, y)
+              return y >= bar || y <= top || !hit || !(hit === el || el.contains(hit))
+            }).map(([n]) => n)
+          })
+          assert(!miss.length, `not tappable without scrolling: ${miss.join(', ')}`)
+          await noPageErrors(errors)
+        })
+        await ctx.close()
+      }
+    }
+
+    // 320 px: the kicker on one line, no label wraps or is cut, Add drawn 44 px tall.
+    for (const at of [FRI('17:10'), '2026-10-10T08:05', FRI('21:20')]) {
+      const { ctx, page, errors } = await scenario({ at, width: 320 })
+      await check(`UX02 at ${at.slice(5)} on 320 px the kicker is one line, no hero label wraps or is cut, and Add is 44 px tall`, async () => {
+        const k = await page.locator('.statusline .kicker').evaluate(el => ({
+          text: el.textContent.replace(/\s+/g, ' ').trim(),
+          one: el.getBoundingClientRect().height < Number.parseFloat(getComputedStyle(el).fontSize) * 2.2,
+          cut: el.scrollWidth > el.clientWidth + 1,
+        }))
+        assert(k.one && !k.cut, `kicker ${JSON.stringify(k)}`)
+        assert(!k.text.includes('October') && !k.text.includes('Friday') && !k.text.includes('Saturday'), `kicker reads "${k.text}"`)
+        const bad = await page.locator('.hero .acts .btn, .hero .tip-more, .money .mn-add').evaluateAll(els => els.map((el) => {
+          const r = el.getBoundingClientRect()
+          const lh = Number.parseFloat(getComputedStyle(el).fontSize) * 1.6
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const lines = new Set([...range.getClientRects()].filter(x => x.width > 1).map(x => Math.round(x.top)))
+          return { t: el.textContent.trim(), h: Math.round(r.height), cut: el.scrollWidth > el.clientWidth + 1 || r.right > innerWidth, wraps: lines.size > 1 && r.height > lh * 2 }
+        }).filter(b => b.cut || b.wraps || b.h < 44))
+        assert(!bad.length, JSON.stringify(bad))
+        assert(await noSideScroll(page), JSON.stringify(await sideScroll(page)))
+        await noPageErrors(errors)
+      })
+      await ctx.close()
+    }
   }
 
   // ---------- the money row between 361 and 389 px (375 px phones), and over today's plan ----------

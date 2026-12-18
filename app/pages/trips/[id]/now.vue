@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useWakeLock } from '@vueuse/core'
+import { useOnline, useResizeObserver, useWakeLock } from '@vueuse/core'
 import { costToCents } from '#shared/utils/costs'
 import { liveGuide } from '#shared/utils/guide'
 import { directionsUrl, fmtDistance, type LatLng } from '#shared/utils/geo'
@@ -70,7 +70,8 @@ function mapsMode(leg?: { meters: number, est: { mode: string } }) {
   return leg.est.mode === 'transit' || leg.meters > 2800 ? 'transit' : 'walking'
 }
 function directionsTo(s: ResolvedStop) {
-  return directionsUrl(s.place!, mapsMode(guide.value?.focusLeg ?? guide.value?.leg), you.value)
+  const g = guide.value
+  return directionsUrl(s.place!, mapsMode(s === g?.focus ? (g?.focusLeg ?? g?.leg) : g?.leg), you.value)
 }
 
 // Every tick goes through markStop(): the same toast (stamps, "Log €7", Undo) as on every other screen.
@@ -163,13 +164,105 @@ const legText = computed(() => {
   return `${fmtDistance(g.leg.meters)} · ${e.source === 'google' ? '' : '~'}${e.minutes} min ${e.mode === 'walk' ? 'walk' : 'by transit'} ${from}${e.ride ? ` · ${e.ride}` : ''}`
 })
 
+/**
+ * With no travel estimate (no place to start from or to go to) leave-by is only the next stop's start: then the
+ * lines say when it starts, not when to leave.
+ */
+const noEstimate = computed(() => !!next.value && next.value.kind !== 'move' && !guide.value?.leg)
+
 const leaveText = computed(() => {
   const g = guide.value
   if (!g?.next || g.leaveBy === undefined || g.leaveIn === undefined) return ''
   if (g.next.kind === 'move') return g.leaveIn <= 0 ? 'Go now' : nb(`Starts in ${fmtDuration(g.leaveIn)}`)
+  if (noEstimate.value) return nb(`Starts at ${fmtClock(g.next.start)} · in ${fmtDuration(g.startsIn ?? g.leaveIn)}`)
   if (g.leaveIn < 0) return nb(`Leave now · ${fmtDuration(-g.leaveIn)} late`)
   if (g.leaveIn === 0) return 'Leave now'
   return nb(`Leave by ${fmtClock(g.leaveBy)} · in ${fmtDuration(g.leaveIn)}`)
+})
+
+// ---------- the one instruction (the hero's line and the Next card share its state) ----------
+/** The one urgency state (guide.urgency, thresholds unchanged): its word and icon. Relaxed has neither. */
+const URGENCY: Record<string, { word: string, icon: string }> = {
+  soon: { word: 'Leave soon', icon: 'clock' },
+  now: { word: 'Leave now', icon: 'alert' },
+  late: { word: 'Late', icon: 'alert' },
+}
+/** The stop the hero's line is about: the next stop while you are at one, else the focus. */
+const target = computed(() => {
+  const g = guide.value
+  if (!g?.focus) return undefined
+  return g.mode === 'at' && g.next ? g.next : g.focus
+})
+/** The state the hero and the Next card show; none when nothing is coming up (only the time left). */
+const urgency = computed(() => (next.value && guide.value?.mode !== 'free' ? guide.value?.urgency : undefined))
+const ustate = computed(() => (urgency.value ? URGENCY[urgency.value] : undefined))
+const online = useOnline()
+
+const sayText = computed(() => {
+  const g = guide.value
+  const n = next.value
+  if (!g || !g.focus) return ''
+  let line = ''
+  if (g.mode === 'free' && n) line = `Free until ${fmtClock(g.leaveBy ?? n.start)}, then ${n.title}`
+  else if (!n || g.leaveIn === undefined) line = g.mode === 'at' ? `${fmtDuration(g.minutesLeftInCurrent ?? 0)} left` : ''
+  else if (g.mode === 'go') line = leaveText.value
+  else if (n.kind === 'move') line = `${leaveText.value} · ${n.title}`
+  else if (noEstimate.value) line = `${n.title} at ${fmtClock(n.start)} · in ${fmtDuration(g.startsIn ?? g.leaveIn)}`
+  else if (g.urgency === 'late') line = `Leave now for ${n.title} · ${fmtDuration(-g.leaveIn)} late`
+  else if (g.urgency === 'now') line = `Leave now for ${n.title}`
+  else if (g.urgency === 'soon') line = `Leave in ${fmtDuration(g.leaveIn)} for ${n.title}`
+  else line = `${n.title} next · leave in ${fmtDuration(g.leaveIn)}`
+  if (line && !online.value) line += ' (plan time)'
+  return nb(line)
+})
+
+// Screen readers hear the line when its state changes (a new stop, a new urgency), never every minute.
+const announce = ref('')
+let announceTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => `${guide.value?.mode}|${target.value?.id}|${urgency.value ?? ''}`, (_k, old) => {
+  if (old === undefined) return
+  announce.value = sayText.value
+  clearTimeout(announceTimer)
+  announceTimer = setTimeout(() => (announce.value = ''), 8000)
+})
+onBeforeUnmount(() => clearTimeout(announceTimer))
+
+/** The option's meeting point ("Meet at The Highlander Pub, …"), for a stop with no place to go to. */
+const meetLine = computed(() => (target.value && !target.value.place ? target.value.lines?.find(l => /\bmeet\b/i.test(l)) ?? '' : ''))
+/** Time to go with no address: "Where to meet" opens the stop's details instead of directions. */
+const whereToMeet = computed(() => {
+  const g = guide.value
+  const t = target.value
+  if (!g || !t || t.place) return false
+  // At a stop, only when the line names the next one (already at the meeting point, there is nothing to find).
+  return g.mode === 'at' ? !!g.next && !!meetLine.value : true
+})
+/** Directions follow the instruction: to the stop the line names, else (it has no place) the stop you are at. */
+const dirStop = computed(() => {
+  if (whereToMeet.value) return undefined
+  const t = target.value
+  if (t?.place) return t
+  return focus.value?.place ? focus.value : undefined
+})
+const dirEst = computed(() => {
+  const g = guide.value
+  if (!g || !dirStop.value) return undefined
+  if (dirStop.value === g.focus) return g.focusLeg?.est
+  return g.leg?.from === 'you' ? g.leg.est : undefined
+})
+
+// The tip: one line, and "More" opens it in place when it does not fit.
+const tipEl = ref<HTMLElement | null>(null)
+const tipOpen = ref(false)
+const tipCut = ref(false)
+function measureTip() {
+  const el = tipEl.value
+  if (el && !tipOpen.value) tipCut.value = el.scrollWidth > el.clientWidth + 1
+}
+useResizeObserver(tipEl, measureTip)
+watch(() => focus.value?.id, () => {
+  tipOpen.value = false
+  nextTick(measureTip)
 })
 
 // Map
@@ -240,20 +333,18 @@ const s = v.summary
     <!-- ================= DURING ================= -->
     <template v-if="m.phase === 'during'">
       <div class="statusline">
-        <div class="grow">
-          <p class="kicker">
-            {{ fmtDate(m.dayDate, 'long') }}<template v-if="day">
-              · {{ day.label }}
-            </template>
-          </p>
-          <div class="row wrap clockrow">
-            <span class="clock num">{{ clockText }}</span>
-            <span class="small muted">in {{ tripCity }}<template v-if="phoneTime">
-              · your phone {{ phoneTime }}
-            </template></span>
-          </div>
+        <p class="kicker sl-k">
+          <span class="nowrap">{{ fmtDate(m.dayDate) }}</span><template v-if="day">
+            · {{ day.label }}
+          </template>
+        </p>
+        <div class="row wrap clockrow">
+          <span class="clock num">{{ clockText }}</span>
+          <span class="small muted">in {{ tripCity }}<template v-if="phoneTime">
+            · your phone {{ phoneTime }}
+          </template></span>
         </div>
-        <button class="btn sm ghost" type="button" @click="previewOpen = true">
+        <button class="btn sm ghost sl-pv" type="button" @click="previewOpen = true">
           <AppIcon name="eye" size="sm" />Preview
         </button>
       </div>
@@ -304,56 +395,75 @@ const s = v.summary
                 <span class="chip on-art num">{{ fmtClock(focus.start) }}–{{ fmtClock(focus.endMin) }}</span>
               </div>
               <div class="pic-in on-art">
-                <p v-if="guide.mode === 'free'" class="lead">
-                  Until {{ fmtClock(guide.leaveBy ?? focus.start) }}, then
-                </p>
-                <p v-else-if="guide.mode === 'go'" class="lead">
-                  Head to
-                </p>
-                <p v-else-if="focus.base.options" class="lead">
+                <p v-if="guide.mode === 'at' && focus.base.options" class="lead">
                   {{ focus.base.title }}
                 </p>
                 <h1 class="ttl">
-                  {{ focus.title }}
+                  <button type="button" class="ttl-btn hit" @click="sheet.open(focus.id)">
+                    {{ focus.title }}
+                  </button>
                 </h1>
-                <div v-if="guide.mode === 'at' && guide.currentProgress !== undefined" class="prog">
-                  <div class="bar thin glassbar">
+                <div v-if="(guide.mode === 'at' && guide.currentProgress !== undefined) || ustate" class="prog">
+                  <div v-if="guide.mode === 'at' && guide.currentProgress !== undefined" class="bar thin glassbar">
                     <i class="gold" :style="{ width: `${Math.round(guide.currentProgress * 100)}%` }" />
                   </div>
-                  <span class="num small">{{ fmtDuration(guide.minutesLeftInCurrent ?? 0) }} left</span>
-                </div>
-                <div v-else-if="guide.leaveIn !== undefined" class="big-count num" :class="`u-${guide.urgency}`">
-                  {{ leaveText }}
+                  <!-- The state's word and icon, solid, as on the Next card -->
+                  <span v-if="ustate" class="ustate" :class="`u-${urgency}`"><AppIcon :name="ustate.icon" size="sm" />{{ ustate.word }}</span>
                 </div>
               </div>
             </div>
             <div class="hero-body">
-              <p v-if="focus.tip" class="tip clamp-3">
-                {{ focus.tip }}
+              <!-- The one instruction: what is next and when to leave, in the state's colour -->
+              <p v-if="sayText" class="say" :class="urgency ? `u-${urgency}` : 'u-calm'">
+                {{ sayText }}
+              </p>
+              <span class="sr-only" aria-live="polite">{{ announce }}</span>
+              <div v-if="focus.tip" class="tiprow" :class="{ open: tipOpen }">
+                <p :id="`tip-${focus.id}`" ref="tipEl" class="tip">
+                  {{ focus.tip }}
+                </p>
+                <button
+                  v-if="tipCut || tipOpen"
+                  class="btn plain tip-more"
+                  type="button"
+                  :aria-expanded="tipOpen"
+                  :aria-controls="`tip-${focus.id}`"
+                  @click="tipOpen = !tipOpen"
+                >
+                  {{ tipOpen ? 'Less' : 'More' }}
+                </button>
+              </div>
+              <p v-if="whereToMeet && meetLine" class="meet">
+                <AppIcon name="pin" size="sm" /><span>{{ meetLine }}</span>
               </p>
               <DirectionPill
-                v-if="you && focus.place"
+                v-if="you && dirStop?.place"
                 :from="you"
-                :to="focus.place"
+                :to="dirStop.place"
                 :heading="geo.heading.value"
-                :name="focus.place.name"
-                :est="guide.focusLeg?.est"
+                :name="dirStop.place.name"
+                :est="dirEst"
               />
               <p v-else-if="guide.mode !== 'at' && legText" class="small muted leg">
                 <AppIcon name="route" size="sm" />{{ legText }}
               </p>
               <div class="acts">
-                <button v-if="guide.mode === 'at'" class="btn ok lg grow" type="button" @click="mark(focus, 'done', $event)">
+                <button v-if="guide.mode === 'at'" class="btn ok lg" type="button" @click="mark(focus, 'done', $event)">
                   <AppIcon name="check" />Done
                 </button>
-                <a v-if="focus.place" class="btn lg" :class="guide.mode === 'at' ? '' : 'primary grow'" :href="directionsTo(focus)" target="_blank" rel="noopener">
-                  <AppIcon name="navigate" />{{ guide.mode === 'at' ? 'Go' : 'Directions' }}
+                <a v-if="dirStop?.place" class="btn lg" :class="guide.mode === 'at' ? '' : 'primary'" :href="directionsTo(dirStop)" target="_blank" rel="noopener" :aria-label="`Directions to ${dirStop.title}`">
+                  <AppIcon name="navigate" />Directions
                 </a>
-                <button class="btn lg icon" type="button" :aria-label="`Skip ${focus.title}`" title="Skip" @click="mark(focus, 'skipped', $event)">
-                  <AppIcon name="skip" />
+                <button v-else-if="whereToMeet && target" class="btn lg" :class="guide.mode === 'at' ? '' : 'primary'" type="button" @click="sheet.open(target.id)">
+                  <AppIcon name="pin" />Where to meet
                 </button>
-                <button class="btn lg icon" type="button" aria-label="Details and feedback" title="Details and feedback" @click="sheet.open(focus.id)">
-                  <AppIcon name="dots" />
+              </div>
+              <div class="acts acts-2">
+                <button class="btn" type="button" :aria-label="`Skip ${focus.title}`" @click="mark(focus, 'skipped', $event)">
+                  <AppIcon name="skip" size="sm" />Skip
+                </button>
+                <button class="btn" type="button" @click="sheet.open(focus.id)">
+                  <AppIcon name="info" size="sm" />Details
                 </button>
               </div>
             </div>
@@ -401,23 +511,20 @@ const s = v.summary
           </section>
 
           <!-- Next up -->
-          <section v-if="next && guide?.mode === 'at'" class="card next" :class="`u-${guide.urgency}`">
+          <!-- The hero's Directions already go here: the card says when, in the hero's word and colour. -->
+          <section v-if="next && guide?.mode === 'at'" class="card next" :class="urgency ? `u-${urgency}` : 'u-calm'">
             <button type="button" class="thumb art-frame" :aria-label="`Open ${next.title}`" @click="sheet.open(next.id)">
               <SceneArt class="scene" :scene="sceneFor(next)" :tod="todFor(next.start, next.tod)" />
             </button>
             <div class="grow nx">
-              <div class="nx-head">
-                <div class="nx-h">
-                  <span class="kicker">Next · {{ fmtClock(next.start) }}</span>
-                  <button type="button" class="nx-title hit" @click="sheet.open(next.id)">
-                    {{ next.title }}
-                  </button>
-                </div>
-                <a v-if="next.place" class="btn icon round" :href="directionsUrl(next.place, mapsMode(guide.leg), you)" target="_blank" rel="noopener" :aria-label="`Directions to ${next.title}`">
-                  <AppIcon name="navigate" />
-                </a>
+              <div class="nx-k">
+                <span class="kicker">Next · {{ fmtClock(next.start) }}</span>
+                <span v-if="ustate" class="ustate"><AppIcon :name="ustate.icon" size="xs" />{{ ustate.word }}</span>
               </div>
-              <span class="leave tnum"><AppIcon name="clock" size="xs" /><span class="ellipsis">{{ leaveText }}</span></span>
+              <button type="button" class="nx-title hit" @click="sheet.open(next.id)">
+                {{ next.title }}
+              </button>
+              <span class="leave tnum"><AppIcon v-if="!ustate" name="clock" size="sm" /><span class="ellipsis">{{ leaveText }}</span></span>
               <span v-if="legText" class="small muted ellipsis">{{ legText }}</span>
             </div>
           </section>
@@ -713,7 +820,9 @@ const s = v.summary
 
 <style scoped>
 .now { padding-top: 12px; }
-.statusline { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 10px; }
+/* The date line has the row to itself: one line at 320 px, never broken at its dot. */
+.statusline { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 12px; margin-bottom: 8px; }
+.sl-k { grid-column: 1 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .clockrow { gap: 4px 10px; align-items: baseline; }
 .clock { font-size: 30px; font-weight: 600; line-height: 1.1; }
 .alerts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
@@ -725,6 +834,8 @@ const s = v.summary
 
 .cols { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .main, .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* Phones: a tighter rhythm, so the Next card's leave line stays above the tab bar. */
+@media (max-width: 599px) { .main { gap: 12px; } }
 @media (min-width: 960px) {
   .cols { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
   .side { position: sticky; top: calc(var(--top-h) + 16px); }
@@ -732,41 +843,70 @@ const s = v.summary
 
 /* hero */
 .hero { overflow: hidden; }
-.pic { height: 250px; display: flex; flex-direction: column; justify-content: space-between; }
-@media (min-width: 600px) { .pic { height: 290px; } }
-.pic-top { display: flex; justify-content: space-between; gap: 8px; padding: 14px; }
-.pic-in { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 6px; }
+/*
+ * The picture names the stop; the instruction is on the solid card below it. On a phone the picture takes the
+ * height the screen can spare (less on an installed iPhone, whose notch and home bar take their share), so Done,
+ * Directions and the Next card's leave line stay above the tab bar.
+ */
+.pic { min-height: clamp(100px, calc(100svh - var(--safe-t) - var(--safe-b) - 680px), 200px); display: flex; flex-direction: column; justify-content: space-between; }
+@media (min-width: 600px) { .pic { min-height: 290px; } }
+.pic-top { display: flex; justify-content: space-between; gap: 8px; padding: 12px 12px 0; }
+.pic-in { padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 6px; }
 .lead { font-size: 13px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--on-art-2); }
-.ttl { font-size: clamp(24px, 6.4vw, 32px); font-weight: 700; line-height: 1.12; letter-spacing: -.01em; text-shadow: 0 2px 16px rgba(0, 0, 0, .4); }
-.prog { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.ttl { font-size: clamp(22px, 5.8vw, 30px); font-weight: 700; line-height: 1.12; letter-spacing: -.01em; text-shadow: 0 2px 16px rgba(0, 0, 0, .4); }
+/* The title opens the stop's details, as Details does. */
+.ttl-btn { display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; text-shadow: inherit; cursor: pointer; }
+.ttl-btn:focus-visible { outline-color: var(--on-art); }
+.prog { display: flex; align-items: center; gap: 10px; margin-top: 2px; min-height: 4px; }
 .prog .bar { flex: 1; }
+.prog .ustate { flex: none; margin-left: auto; text-shadow: none; }
 .glassbar { background: rgba(255, 255, 255, .25); }
-.big-count { font-size: 20px; font-weight: 600; margin-top: 2px; }
-.big-count.u-late, .big-count.u-now { color: #FFD0C9; }
-.big-count.u-soon { color: #FFE3A3; }
-.hero-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
-.tip { font-size: 15px; line-height: 1.5; color: var(--fg); }
+.hero-body { padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+
+/*
+ * The glance line: the one instruction at 17 px, even figures, on the solid card. Amber and red text use --warn
+ * and --bad (4.5:1 or more in both themes); relaxed is plain --fg. Defined here first; a shared token comes later.
+ */
+.say { font-size: 17px; font-weight: 650; line-height: 1.3; font-variant-numeric: tabular-nums; color: var(--fg); }
+.say.u-soon { color: var(--warn); }
+.say.u-now, .say.u-late { color: var(--bad); }
+/* The state's word and icon, the same in the hero and on the Next card. */
+.ustate { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px 2px 8px; border-radius: 999px; font-size: 14px; font-weight: 700; line-height: 20px; white-space: nowrap; }
+.u-soon .ustate, .ustate.u-soon { background: var(--warn-soft); color: var(--warn); }
+.u-now .ustate, .u-late .ustate, .ustate.u-now, .ustate.u-late { background: var(--bad-soft); color: var(--bad); }
+
+/* The tip: one line, and More opens it in place (Berlin's tips carry tickets, ID and admission). */
+.tiprow { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: -4px 0; }
+.tip { flex: 1 1 auto; min-width: 0; font-size: 15px; line-height: 1.45; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tiprow.open { align-items: flex-end; flex-direction: column; gap: 0; }
+.tiprow.open .tip { white-space: normal; align-self: stretch; padding-top: 6px; }
+.tip-more { flex: none; min-height: 44px; padding: 0 10px; margin-right: -10px; color: var(--accent); font-size: 15px; font-weight: 650; }
+.meet { display: flex; align-items: flex-start; gap: 8px; font-size: 15px; line-height: 1.4; color: var(--fg); }
+.meet .i { flex: none; margin-top: 2px; color: var(--fg-2); }
 .leg { display: flex; align-items: center; gap: 8px; }
+
+/* Row one: Done and Directions, half each (or Directions alone); row two: Skip and Details, in words. */
 .acts { display: flex; gap: 8px; }
-.acts .btn.lg { min-height: 54px; }
-.acts .btn.icon { flex: none; }
-/* The narrowest phones: Done and Go share what the two 44 px icon buttons leave. */
+.acts > .btn { flex: 1 1 0; min-width: 0; }
+.acts .btn.lg { min-height: 48px; padding: 0 12px; }
+.acts-2 { margin-top: -2px; }
+.acts-2 .btn { min-height: 44px; padding: 0 10px; gap: 6px; }
 @media (max-width: 359px) {
-  .acts { gap: 6px; }
-  .acts .btn.lg:not(.icon) { flex: 1 1 0; min-width: 0; padding: 0 8px; gap: 6px; }
+  .acts .btn.lg { padding: 0 8px; gap: 6px; }
 }
 .mode-go.u-late .hero-body, .mode-go.u-now .hero-body { background: color-mix(in srgb, var(--bad-soft) 60%, var(--surface)); }
 
 /* money row */
 .money { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; }
-.mn-link { flex: 1 1 auto; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 4px 6px; border-radius: 12px; color: var(--fg); text-decoration: none; }
+.mn-link { flex: 1 1 auto; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 4px 6px; border-radius: 12px; color: var(--fg); text-decoration: none; }
 .mn-link:hover { background: var(--surface-2); }
 .mn-ic { width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--gold-soft); color: var(--gold-ink); }
 .mn-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .mn-l1 { font-size: 15px; line-height: 1.3; }
 .mn-l1 b { font-weight: 700; }
 .over { color: var(--warn); font-weight: 650; }
-.mn-add { flex: none; }
+/* Drawn at its full 44 px (it already had the touch area). */
+.mn-add { flex: none; min-height: 44px; }
 
 /*
  * Phrases joined by dots that wrap as wholes ("€37.00 today", "€134.50 left"): an amount never parts from its
@@ -781,13 +921,18 @@ const s = v.summary
 .next { display: flex; align-items: center; gap: 12px; padding: 12px; }
 .thumb { width: 72px; height: 72px; border-radius: 14px; border: 0; padding: 0; flex: none; }
 .nx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.nx-head { display: flex; align-items: flex-start; gap: 8px; }
-.nx-h { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-k { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 20px; }
+.nx-k .ustate { font-size: 13px; line-height: 16px; padding: 2px 8px 2px 6px; gap: 4px; }
 .nx-title { align-self: flex-start; font-weight: 700; font-size: 16px; line-height: 1.25; text-align: left; background: none; border: 0; padding: 0; color: var(--fg); }
-/* The leave-by line: the reading face with even figures, on one line. */
-.leave { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--fg-2); white-space: nowrap; }
+/* The leave-by line: the reading face at 16 px with even figures, on one line, in the state's colour. */
+.leave { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 1px; font-size: 16px; font-weight: 650; line-height: 1.3; color: var(--fg); white-space: nowrap; }
+.leave .i { flex: none; color: var(--fg-2); }
 .u-soon .leave { color: var(--warn); }
 .u-now .leave, .u-late .leave { color: var(--bad); }
+/* The narrowest phones: the picture steps aside so the leave line has the card's width. */
+@media (max-width: 359px) {
+  .next .thumb { display: none; }
+}
 
 /* catch-up */
 .catch { overflow: hidden; }

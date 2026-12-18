@@ -21,7 +21,7 @@ public log: what is done, what comes next, and where to pick it up again. Decisi
 
 ## Current position
 
-Phase 4, building slices. Slice 01 merged; 03, 07 and 08 being built; the ruling on the Codex challenge is being written into decisions.md.
+Phase 4, building slices. Merged: 01, 11, 02. In progress: 03 and 07 (revisions after the ruling), 08, 12, 04. Next: 13, 05, 06, 09, 10.
 
 ## Phases
 
@@ -52,3 +52,5 @@ Each slice is one `--no-ff` merge on `main`: `git revert -m 1 <merge>` undoes it
 | # | Slice | Branch | Status |
 |---|---|---|---|
 | 01 | A solid, readable shell in sunlight | `ux/01-shell-sunlight` | Merged after 3 of 3 judges said better; axe violations on its 12 scenes 45 to 0 |
+| 11 | Editing a stop edits the plan version you are looking at (data safety) | `ux/11-edit-right-version` | Merged after 3 of 3 judges; 5 new e2e checks on Berlin's plan versions |
+| 02 | Now gives one instruction, in words | `ux/02-now-one-voice` | Merged after 3 of 3 judges; hero and Next card always agree; 31 new e2e checks |
