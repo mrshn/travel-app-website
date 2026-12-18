@@ -21,7 +21,7 @@ public log: what is done, what comes next, and where to pick it up again. Decisi
 
 ## Current position
 
-Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08, 12. In progress: 03 (revision), 13, 05, an 08 polish pass. Next: 06, 09, 10.
+Phase 4, building slices. Merged: 01, 11, 02, 04, 07, 08, 12, 03. In progress: 13, 05, an 08 polish pass. Next: 06, 09, 10.
 
 ## Phases
 
@@ -58,3 +58,4 @@ Each slice is one `--no-ff` merge on `main`: `git revert -m 1 <merge>` undoes it
 | 07 | Stop sheet: Directions and Edit under the thumb | `ux/07-stop-sheet` | Merged after 3 of 3 judges twice (before and after the ruling's added iPhone-inset check) |
 | 08 | The cost pad says what a tap does | `ux/08-cost-pad` | Merged after 3 of 3 judges; the At chip's unlink x is drawn 30 px (a 44 px chip pushed Other under the tab bar, C2) |
 | 12 | SOS reads in the dark, and Take me home goes where you sleep | `ux/12-sos-home` | Merged after 3 of 3 judges; 112 card 2.46:1 to 6.6:1 in dark; Take me home checked to go to the pin, offline |
+| 03 | A calm update notice: no reload without a tap | `ux/03-calm-update` | Merged after 2 of 3 judges (the third asked to see the new Settings row, which no first-screen shot showed; captured and checked before the merge); five two-build e2e checks |

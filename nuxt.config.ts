@@ -5,6 +5,11 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-09-01',
   ssr: false,
   devtools: { enabled: false },
+  experimental: {
+    // Nuxt's own hourly check for a newer build is off: on finding one it reloads the app on the next navigation
+    // (opening a sheet counts), without a tap. New versions come through the service worker and Settings instead.
+    checkOutdatedBuildInterval: false,
+  },
   runtimeConfig: {
     public: {
       // Set NUXT_PUBLIC_FIREBASE_EMULATORS=127.0.0.1 when building to use local Firebase emulators (tests).
@@ -46,7 +51,9 @@ export default defineNuxtConfig({
     },
   },
   pwa: {
-    registerType: 'autoUpdate',
+    // A new version waits until you tap "Update now" in Settings, or until the app is fully closed and opened again:
+    // never a reload under your thumb. No skipWaiting for that reason.
+    registerType: 'prompt',
     manifest: {
       name: 'Travels: trip companion',
       short_name: 'Travels',
@@ -64,6 +71,8 @@ export default defineNuxtConfig({
       ],
     },
     workbox: {
+      // The first install still controls the page at once, so the app works offline from its first visit.
+      clientsClaim: true,
       navigateFallback: base,
       // Standalone pages kept in public/archive open as themselves, not as the app. So do Firebase's own pages under
       // /__/ (/__/auth/handler and /__/auth/iframe carry Google sign-in on the app's own address): served as the app,

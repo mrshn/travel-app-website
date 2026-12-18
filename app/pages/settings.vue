@@ -74,6 +74,77 @@ function addSample(seedId: string) {
   toast(`Added the sample trip: ${t.title}`, { tone: 'ok', action: { label: 'Open', run: () => void navigateTo(`/trips/${id}/now`) } })
 }
 
+// ---------- App version ----------
+// A new version waits until you choose: "Update now" here (the update notice only points to this row), or the next
+// time the app is fully closed and opened again. Nothing reloads the page without a tap.
+const { $pwa } = useNuxtApp()
+const route = useRoute()
+const appVersion = ref<HTMLElement | null>(null)
+const online = useOnline()
+/** Hidden where service workers are unavailable (no offline app, so nothing to update). */
+const canUpdate = ref(false)
+const checking = ref(false)
+const updating = ref(false)
+const updateReady = computed(() => !!$pwa?.needRefresh)
+const versionText = computed(() => updateReady.value ? 'A new version is ready' : !online.value ? 'You\'re offline' : 'Travels is up to date')
+/** Arriving from the update notice (#app-version): the row comes into view and takes focus. */
+async function showAppVersion() {
+  if (route.hash !== '#app-version') return
+  await nextTick()
+  const el = appVersion.value
+  if (!el) return
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+  el.focus({ preventScroll: true })
+}
+onMounted(() => {
+  canUpdate.value = !!$pwa && 'serviceWorker' in navigator && !!navigator.serviceWorker
+  void showAppVersion()
+})
+watch(() => route.hash, () => void showAppVersion())
+
+async function checkForUpdate() {
+  if (checking.value || !online.value) return
+  checking.value = true
+  try {
+    const reg = $pwa?.getSWRegistration() ?? await navigator.serviceWorker.getRegistration()
+    if (!reg) throw new Error('no service worker')
+    await reg.update()
+    // A new version found now installs in the background; the row turns to "A new version is ready" when it can start.
+    if (reg.installing || reg.waiting) toast('Getting the new version. It is ready in a moment.', { tone: 'info' })
+    else if (!$pwa?.needRefresh) toast('You have the latest version', { tone: 'ok' })
+  }
+  catch {
+    toast('Couldn\'t check for updates. Try again later.', { tone: 'warn' })
+  }
+  finally {
+    checking.value = false
+  }
+}
+
+function updateNow() {
+  if (!$pwa || updating.value) return
+  // A deliberate tap on a page with no draft. Should a field here still hold focus (a name being typed), or a sheet be
+  // open, the reload waits for you to finish.
+  const el = document.activeElement as HTMLElement | null
+  const busy = (!!el && el !== document.body && isTypingField(el.tagName, el.getAttribute('type'), el.isContentEditable))
+    || !!document.querySelector('[aria-modal="true"]')
+  if (busy) {
+    toast('Finish what you are doing, then tap Update now', { tone: 'info' })
+    return
+  }
+  updating.value = true
+  // The waiting version takes over and the page reloads into it, after this tap only. The PWA module reloads only a
+  // page that opened under an older version, so a page from the very first visit reloads here; running on with the
+  // old scripts under the new version could load files that no longer match. If nothing happens within a while, the
+  // button comes back.
+  navigator.serviceWorker?.addEventListener('controllerchange', () => window.location.reload(), { once: true })
+  void $pwa.updateServiceWorker(true)
+  setTimeout(() => {
+    updating.value = false
+  }, 10000)
+}
+
 useHead({ title: 'Settings · Travels' })
 </script>
 
@@ -161,6 +232,25 @@ useHead({ title: 'Settings · Travels' })
       <h2 class="h3">
         Use it like an app
       </h2>
+      <template v-if="canUpdate">
+        <div id="app-version" ref="appVersion" class="appver" :class="{ ready: updateReady }" tabindex="-1" role="group" aria-label="App version">
+          <div class="appver-t">
+            <span class="appver-k">App version</span>
+            <span class="appver-v">
+              <AppIcon :name="updateReady ? 'sparkle' : !online ? 'signal-off' : 'check'" size="sm" />{{ versionText }}
+            </span>
+          </div>
+          <button v-if="updateReady" class="btn primary" type="button" :disabled="updating" @click="updateNow">
+            <AppIcon name="download" size="sm" />{{ updating ? 'Updating…' : 'Update now' }}
+          </button>
+          <button v-else class="btn ghost" type="button" :disabled="checking || !online" @click="checkForUpdate">
+            <AppIcon name="refresh" size="sm" />{{ checking ? 'Checking…' : 'Check for updates' }}
+          </button>
+        </div>
+        <p class="small muted">
+          A new version also starts by itself the next time you fully close Travels and open it again.
+        </p>
+      </template>
       <p class="small muted">
         Add Travels to your home screen (Share → Add to Home Screen on iPhone, or the install prompt in Chrome). It then opens full screen and works offline; OpenStreetMap areas you've looked at stay saved for when you have no signal.
       </p>
@@ -171,4 +261,15 @@ useHead({ title: 'Settings · Travels' })
 <style scoped>
 .appsettings { max-width: 760px; padding-top: calc(12px + var(--safe-t)); padding-bottom: 48px; display: flex; flex-direction: column; gap: 14px; }
 .nh { display: flex; align-items: center; gap: 8px; }
+.appver { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; padding: 12px 12px 12px 14px; border-radius: var(--r-md); background: var(--surface-2); min-width: 0; }
+.appver.ready { background: var(--ok-soft); }
+.appver { scroll-margin: calc(16px + var(--safe-t)) 0 96px; }
+.appver:focus { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+.appver-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.appver-k { font-size: 13px; color: var(--fg-2); }
+.appver-v { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 650; color: var(--fg); }
+.appver-v .i { flex: none; color: var(--fg-2); }
+.appver.ready .appver-v .i { color: var(--ok); }
+.appver .btn { flex: none; }
+.appver .btn.ghost { background: var(--surface); }
 </style>
