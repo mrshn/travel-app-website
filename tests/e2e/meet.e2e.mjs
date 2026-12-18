@@ -466,6 +466,44 @@ await test('M5 Ask people to join in the stop sheet: a meetup with the stop\'s t
     await until(async () => flat(await again.locator('.going').textContent()).includes('Can Yildiz'), 'Can under Who\'s going in the sheet')
   }))
 
+// ---------- M5b: the stop sheet's footer on an installed iPhone ----------
+
+/** Where the stop sheet's footer buttons (not the place card's Directions in the body) are, and whether a tap at each one's centre lands on it. */
+const footReach = sheet => sheet.evaluate((el) => {
+  const b = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-b')) || 0
+  return ['Directions', 'Edit stop'].map((name) => {
+    const btn = [...el.querySelectorAll('.foot a, .foot button')].find(x => x.textContent.trim() === name)
+    if (!btn) return { name, missing: true }
+    const r = btn.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return { name, hit: !!hit && hit.closest('a, button') === btn, h: Math.round(r.height), bottom: Math.round(r.bottom), limit: Math.round(window.innerHeight - b), oneLine: btn.scrollWidth <= btn.clientWidth && r.height < 60 }
+  })
+})
+
+await test('M5b the stop sheet on an installed iPhone (notch and home bar): Directions and Edit stop are pinned at the bottom, tappable at their centre and above the home indicator, at the top of the sheet and scrolled to its end', async () => {
+  for (const [width, height, safe] of [[390, 844, [47, 34]], [393, 852, [59, 34]]]) {
+    // 16:40 on Friday: the Pantheon (17:15) is the next stop, as in the stop-sheet-next screenshot.
+    await withDevice({ at: '2026-10-09T16:40', width, height }, async ({ page }) => {
+      await openReady(page, 'plan?day=fri&stop=pantheon')
+      await page.evaluate(([t, b]) => {
+        document.documentElement.style.setProperty('--safe-t', `${t}px`)
+        document.documentElement.style.setProperty('--safe-b', `${b}px`)
+      }, safe)
+      const sheet = dialog(page, 'Pantheon')
+      await sheet.getByRole('button', { name: 'Edit stop' }).waitFor()
+      const tag = `${width} x ${height} with safe areas ${safe.join('/')}`
+      const ok = list => list.every(x => !x.missing && x.hit && x.h >= 48 && x.bottom < x.limit && x.oneLine)
+      for (const where of ['top', 'end']) {
+        if (where === 'end') await sheet.locator('.body').first().evaluate((el) => { el.scrollTop = el.scrollHeight })
+        // Let the sheet finish sliding up (or scrolling) before measuring.
+        let seen = []
+        await until(async () => ok(seen = await footReach(sheet)), 'the footer in reach', 4000).catch(() => {})
+        assert(ok(seen), `${tag}, sheet at its ${where}: ${JSON.stringify(seen)}`)
+      }
+    })
+  }
+})
+
 // ---------- M6 to M11: the meetup page ----------
 
 await test('M6 /m/<id> signed in: the host, when, where with Directions, the note and who\'s going; I\'m in tells the host; I can\'t make it takes it back', () =>
