@@ -153,15 +153,32 @@ const restOpen = ref(false)
 const alertOpen = ref(false)
 const alertCut = ref(false)
 const alertEl = ref<HTMLElement | null>(null)
+/**
+ * Cut or not is judged at the text's full width: More takes room of its own, and a heads-up that fits on two lines
+ * without it must not be cut because of it. Measured a frame later, so More coming or going is not measured in the
+ * same resize.
+ */
 function measureAlert() {
   const el = alertEl.value
-  if (el && !alertOpen.value) alertCut.value = el.scrollHeight > el.clientHeight + 1
+  if (!el || alertOpen.value) return
+  const more = el.nextElementSibling instanceof HTMLElement ? el.nextElementSibling.getBoundingClientRect().width : 0
+  if (more) el.style.marginRight = `-${more}px`
+  alertCut.value = el.scrollHeight > el.clientHeight + 1
+  if (more) el.style.marginRight = ''
 }
-useResizeObserver(alertEl, measureAlert)
+let alertFrame = 0
+function measureAlertSoon() {
+  if (typeof requestAnimationFrame === 'undefined') return
+  cancelAnimationFrame(alertFrame)
+  alertFrame = requestAnimationFrame(measureAlert)
+}
+useResizeObserver(alertEl, measureAlertSoon)
 watch(() => topAlert.value?.text, () => {
   alertOpen.value = false
-  nextTick(measureAlert)
+  nextTick(measureAlertSoon)
 })
+onMounted(() => document.fonts?.ready.then(measureAlertSoon))
+onBeforeUnmount(() => typeof cancelAnimationFrame !== 'undefined' && cancelAnimationFrame(alertFrame))
 watch(() => day.value?.id, () => (restOpen.value = false))
 
 /**
