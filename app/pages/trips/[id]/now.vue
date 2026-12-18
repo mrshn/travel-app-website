@@ -5,6 +5,7 @@ import { liveGuide } from '#shared/utils/guide'
 import { directionsUrl, fmtDistance, type LatLng } from '#shared/utils/geo'
 import { placeStampDate } from '#shared/utils/places'
 import { dayTally, type ResolvedStop } from '#shared/utils/plan'
+import { gettingBackShows } from '~/components/HomeCard.vue'
 import { deviceTimeZone, fmtClock, fmtCountdown, fmtDuration, parseClock, zoned, zonedToDate, zoneGap } from '#shared/utils/time'
 
 const v = useTripView()
@@ -47,15 +48,6 @@ const next = computed(() => guide.value?.next)
 const tally = computed(() => (today.value ? dayTally(today.value) : null))
 const tod = computed(() => todFor(minutes.value))
 
-const alerts = computed(() => (day.value?.alerts ?? []).filter(a => a.from <= minutes.value && minutes.value < a.to))
-const sunLine = computed(() => {
-  const s = day.value?.sun
-  if (!s) return null
-  const mm = minutes.value
-  if (mm < s.rise) return { icon: 'sunrise', text: `Sunrise ${fmtClock(s.rise)}` }
-  if (mm < s.set) return { icon: 'sunset', text: `Sunset ${fmtClock(s.set)} · in ${fmtDuration(s.set - mm)}` }
-  return { icon: 'moon', text: `Sun set at ${fmtClock(s.set)}` }
-})
 const clockText = computed(() => (m.value ? fmtClock(m.value.local.minutes) : ''))
 const gap = computed(() => (trip.value ? zoneGap(v.clock.now.value, trip.value.timezone, deviceTimeZone()) : 0))
 const phoneTime = computed(() => {
@@ -142,6 +134,51 @@ const lateNight = computed(() => {
 })
 /** Above the hero once the day is done; otherwise under the Next card. */
 const homeFirst = computed(() => lateNight.value && (guide.value?.mode === 'done' || guide.value?.mode === 'empty'))
+/** Before the night stop starts, Getting back is one row that opens in place; during it and after, the whole card. */
+const homeFolded = computed(() => lateNight.value && !homeFirst.value && guide.value?.current?.kind !== 'night')
+/** Getting back shows, with the day's last-metro fact: the metro heads-up would say it twice. */
+const homeHasMetro = computed(() => lateNight.value && gettingBackShows(trip.value) && !!day.value?.facts?.some(f => f.icon === 'metro'))
+
+// ---------- heads-ups ----------
+/**
+ * The day's alerts on now. The metro one steps aside while Getting back shows the same last-metro fact. Only the
+ * first shows, on two lines with "More" when it is cut (a closing time or a meeting point must always be readable);
+ * the rest fold into "N more heads-ups", as on Plan.
+ */
+const alerts = computed(() => (day.value?.alerts ?? []).filter(a => a.from <= minutes.value && minutes.value < a.to && !(a.icon === 'metro' && homeHasMetro.value)))
+const topAlert = computed(() => alerts.value[0])
+const restAlerts = computed(() => alerts.value.slice(1))
+const alertsId = useId()
+const restOpen = ref(false)
+const alertOpen = ref(false)
+const alertCut = ref(false)
+const alertEl = ref<HTMLElement | null>(null)
+function measureAlert() {
+  const el = alertEl.value
+  if (el && !alertOpen.value) alertCut.value = el.scrollHeight > el.clientHeight + 1
+}
+useResizeObserver(alertEl, measureAlert)
+watch(() => topAlert.value?.text, () => {
+  alertOpen.value = false
+  nextTick(measureAlert)
+})
+watch(() => day.value?.id, () => (restOpen.value = false))
+
+/**
+ * The sun as plain text on the clock line ("Sunset 18:38"); its own strip, with the time left, only in the last
+ * 45 min before sunset and when no heads-up shows. A heads-up about the sunset says it already.
+ */
+const sun = computed(() => {
+  const s = day.value?.sun
+  if (!s) return null
+  const mm = minutes.value
+  if (mm < s.rise) return { line: `Sunrise ${fmtClock(s.rise)}`, strip: '' }
+  if (mm < s.set) return { line: `Sunset ${fmtClock(s.set)}`, strip: s.set - mm <= 45 ? `Sunset ${fmtClock(s.set)} · in ${fmtDuration(s.set - mm)}` : '' }
+  return null
+})
+const sunStrip = computed(() => (!alerts.value.length && sun.value?.strip) || '')
+const sunText = computed(() => (sun.value && !sunStrip.value && !alerts.value.some(a => a.icon === 'sunset') ? sun.value.line : ''))
+
 /** Where the plan has you now: the latest stop that has started (not skipped) with a place. */
 const planHere = computed<LatLng | null>(() => {
   const t = today.value
@@ -340,8 +377,10 @@ const s = v.summary
         </p>
         <div class="row wrap clockrow">
           <span class="clock num">{{ clockText }}</span>
-          <span class="small muted">in {{ tripCity }}<template v-if="phoneTime">
+          <span class="small muted clock-sub">in {{ tripCity }}<template v-if="phoneTime">
             · your phone {{ phoneTime }}
+          </template><template v-if="sunText">
+            · <span class="nowrap tnum">{{ sunText }}</span>
           </template></span>
         </div>
         <button class="btn sm ghost sl-pv" type="button" @click="previewOpen = true">
@@ -349,12 +388,32 @@ const s = v.summary
         </button>
       </div>
 
-      <div v-if="alerts.length || sunLine" class="alerts">
-        <div v-for="(a, i) in alerts" :key="i" class="alert" :class="a.tone === 'warn' ? 'warn' : ''">
-          <AppIcon :name="a.icon" size="sm" /><span>{{ a.text }}</span>
+      <!-- Heads-ups: the first, cut at two lines with More; the rest fold away, as on Plan -->
+      <div v-if="topAlert || sunStrip" :id="alertsId" class="alerts">
+        <div v-if="topAlert" class="alert" :class="{ warn: topAlert.tone === 'warn' }">
+          <AppIcon :name="topAlert.icon" size="sm" />
+          <span :id="`${alertsId}-top`" ref="alertEl" class="al-t" :class="{ cut: !alertOpen }">{{ topAlert.text }}</span>
+          <button
+            v-if="alertCut || alertOpen"
+            class="btn plain al-more"
+            type="button"
+            :aria-expanded="alertOpen"
+            :aria-controls="`${alertsId}-top`"
+            @click="alertOpen = !alertOpen"
+          >
+            {{ alertOpen ? 'Less' : 'More' }}
+          </button>
         </div>
-        <div v-if="sunLine && !alerts.length" class="alert sun">
-          <AppIcon :name="sunLine.icon" size="sm" /><span class="num">{{ sunLine.text }}</span>
+        <template v-if="restOpen">
+          <div v-for="(a, i) in restAlerts" :key="i" class="alert" :class="{ warn: a.tone === 'warn' }">
+            <AppIcon :name="a.icon" size="sm" /><span class="al-t">{{ a.text }}</span>
+          </div>
+        </template>
+        <button v-if="restAlerts.length" class="btn plain more-alerts" type="button" :aria-expanded="restOpen" :aria-controls="alertsId" @click="restOpen = !restOpen">
+          <AppIcon :name="restOpen ? 'chevu' : 'chev'" size="sm" />{{ restOpen ? 'Hide' : restAlerts.length === 1 ? '1 more heads-up' : `${restAlerts.length} more heads-ups` }}
+        </button>
+        <div v-if="sunStrip" class="alert sun">
+          <AppIcon name="sunset" size="sm" /><span class="num">{{ sunStrip }}</span>
         </div>
       </div>
 
@@ -530,7 +589,7 @@ const s = v.summary
           </section>
 
           <!-- Late at night: the way home, under the Next card -->
-          <HomeCard v-if="lateNight && !homeFirst" :day="day" :you="you" :near="planHere" />
+          <HomeCard v-if="lateNight && !homeFirst" :day="day" :you="you" :near="planHere" :folded="homeFolded" />
 
           <!-- Running late, starting later, a cancelled flight -->
           <PlansChangedLink phase="during" />
@@ -826,11 +885,18 @@ const s = v.summary
 .clockrow { gap: 4px 10px; align-items: baseline; }
 .clock { font-size: 30px; font-weight: 600; line-height: 1.1; }
 .alerts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
-.alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 14px; background: var(--gold-soft); color: var(--fg); font-size: 14px; font-weight: 550; }
-.alert .i { color: var(--gold-ink); margin-top: 2px; }
+.alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 14px; background: var(--gold-soft); color: var(--fg); font-size: 14px; font-weight: 550; line-height: 1.4; }
+.alert .i { flex: none; color: var(--gold-ink); margin-top: 2px; }
 .alert.warn { background: var(--warn-soft); }
 .alert.warn .i { color: var(--warn); }
 .alert.sun { background: var(--surface); border: 1px solid var(--line); color: var(--fg-2); }
+.al-t { flex: 1 1 auto; min-width: 0; }
+/* Two lines at most; More (44 px to the touch, inside the strip's own height) opens the rest in place. */
+.al-t.cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.al-more { flex: none; align-self: center; min-height: 44px; margin: -10px -10px -10px 0; padding: 0 10px; color: var(--accent); font-size: 14px; font-weight: 650; }
+.more-alerts { align-self: flex-start; min-height: 44px; margin: -4px 0 -6px -4px; padding: 0 10px 0 6px; color: var(--fg-2); font-size: 14px; }
+/* The sun on the clock line, as plain text. */
+.clock-sub { min-width: 0; }
 
 .cols { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .main, .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }

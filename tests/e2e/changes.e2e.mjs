@@ -355,6 +355,47 @@ await test('P2 running late by 30 min moves the seven stops left and leaves the 
   }
 })
 
+// UX05 (ruling 13): each step's action sits in the sheet's pinned footer, above the home indicator.
+for (const [width, height, safe] of [[390, 844], [320, 568], [390, 844, [47, 34]], [393, 852, [59, 34]]]) {
+  await test(`UX05 Running late on ${width} x ${height}${safe ? ` with safe areas ${safe.join('/')}` : ''}: "Move 7 stops" is pinned in the sheet's footer, tappable with no scrolling`, async () => {
+    const ph = await open('now', { width, height })
+    try {
+      const { page } = ph
+      if (safe) {
+        await page.evaluate(([t, b]) => {
+          document.documentElement.style.setProperty('--safe-t', `${t}px`)
+          document.documentElement.style.setProperty('--safe-b', `${b}px`)
+        }, safe)
+        await sleep(150)
+      }
+      const sh = await step(page, 'late')
+      await sh.getByRole('button', { name: 'Move 7 stops' }).waitFor()
+      const r = await sh.evaluate((el, safeB) => {
+        const btn = [...el.querySelectorAll('button')].find(b => b.textContent.trim() === 'Move 7 stops')
+        const box = btn.getBoundingClientRect()
+        const x = box.left + box.width / 2
+        const y = box.top + box.height / 2
+        const hit = document.elementFromPoint(x, y)
+        return {
+          inFooter: !!btn.closest('.foot'),
+          hit: !!hit && (hit === btn || btn.contains(hit)),
+          bottom: box.bottom,
+          limit: innerHeight - safeB,
+          h: box.height,
+          scrolled: el.querySelector('.body').scrollTop,
+        }
+      }, safe ? safe[1] : 0)
+      assert(r.inFooter, 'the button is not in the footer')
+      assert(r.hit && r.bottom <= r.limit && r.h >= 44 && r.scrolled === 0, JSON.stringify(r))
+      await shot(page, `ux05-late-footer-${width}x${height}${safe ? '-safe' : ''}`)
+      assert(!ph.errors.length, `page errors: ${ph.errors.join(' / ')}`)
+    }
+    finally {
+      await done(ph)
+    }
+  })
+}
+
 await test('P2 running late from a stop on now that isn\'t done moves it too; nothing to move late at night', async () => {
   // 18:10 with Friday untouched: the Trevi Fountain (18:05 to 18:20) is on now, not done: it moves too.
   let ph = await open('now?changed=1', { at: '2026-10-09T18:10', progress: friFresh })

@@ -465,9 +465,6 @@ const stepTitle = computed(() => ({ list: '', late: 'Running late', later: 'Star
           <p v-if="tg.isGroup.value && shift?.moved" class="small note">
             <AppIcon name="users" size="sm" />This changes the plan for everyone in this trip.
           </p>
-          <button class="btn primary block" type="button" :disabled="!shift?.moved" @click="applyLate">
-            {{ shift?.moved ? `Move ${plural(shift.moved, 'stop')}` : 'Nothing to move' }}
-          </button>
         </div>
 
         <!-- ================= starting later ================= -->
@@ -531,9 +528,6 @@ const stepTitle = computed(() => ({ list: '', late: 'Running late', later: 'Star
           <p v-if="tg.isGroup.value && laterMoves.length" class="small note">
             <AppIcon name="users" size="sm" />Moving stops changes the plan for everyone in this trip.
           </p>
-          <button class="btn primary block" type="button" :disabled="!laterSkips.length && !laterMoves.length" @click="applyLater">
-            Apply<span v-if="laterSummary" class="sr-only">: {{ laterSummary }}</span>
-          </button>
         </div>
 
         <!-- ================= a cancelled or delayed flight ================= -->
@@ -596,11 +590,8 @@ const stepTitle = computed(() => ({ list: '', late: 'Running late', later: 'Star
             </div>
           </section>
 
-          <div class="acts">
-            <button class="btn primary" type="button" @click="startClaim">
-              <AppIcon name="doc" size="sm" />Start a claim
-            </button>
-            <button v-if="nextPlan" class="btn ghost" type="button" @click="go('later', { laterDay: nextPlan.view.day.id })">
+          <div v-if="nextPlan" class="acts">
+            <button class="btn ghost" type="button" @click="go('later', { laterDay: nextPlan.view.day.id })">
               <AppIcon name="sunrise" size="sm" />{{ replanLabel }}
             </button>
           </div>
@@ -634,12 +625,25 @@ const stepTitle = computed(() => ({ list: '', late: 'Running late', later: 'Star
               </li>
             </ul>
           </div>
-          <button class="btn primary block" type="button" :disabled="!rest?.skip.length" @click="applyOff">
-            {{ rest?.skip.length ? `Skip ${plural(rest.skip.length, 'stop')}` : 'Nothing to skip' }}
-          </button>
         </div>
       </template>
     </div>
+
+    <!-- Each step's one action, pinned above the home indicator: it never needs a scroll -->
+    <template v-if="open && step !== 'list'" #footer>
+      <button v-if="step === 'late'" class="btn primary block pc-go" type="button" :disabled="!shift?.moved" @click="applyLate">
+        {{ shift?.moved ? `Move ${plural(shift.moved, 'stop')}` : 'Nothing to move' }}
+      </button>
+      <button v-else-if="step === 'later'" class="btn primary block pc-go" type="button" :disabled="!laterSkips.length && !laterMoves.length" @click="applyLater">
+        Apply<span v-if="laterSummary" class="sr-only">: {{ laterSummary }}</span>
+      </button>
+      <button v-else-if="step === 'flight'" class="btn primary block pc-go" type="button" @click="startClaim">
+        <AppIcon name="doc" size="sm" />Start a claim
+      </button>
+      <button v-else-if="step === 'off'" class="btn primary block pc-go" type="button" :disabled="!rest?.skip.length" @click="applyOff">
+        {{ rest?.skip.length ? `Skip ${plural(rest.skip.length, 'stop')}` : 'Nothing to skip' }}
+      </button>
+    </template>
   </BottomSheet>
 </template>
 
@@ -716,4 +720,6 @@ const stepTitle = computed(() => ({ list: '', late: 'Running late', later: 'Star
 @media (hover: hover) { .msg .btn:hover { background: var(--surface-3); } }
 .acts { display: flex; flex-wrap: wrap; gap: 10px; }
 .acts .btn { flex: 1 1 auto; }
+/* The step's action in the sheet's footer: the footer's full width, 48 px tall. */
+.pc-go { flex: 1 1 auto; min-height: 48px; }
 </style>
