@@ -19,7 +19,16 @@ if (props.lazy) {
     }
   }, { rootMargin: '240px' })
 }
-const svg = computed(() => (seen.value && props.scene ? drawScene(props.scene, props.tod || 'day', props.label || '') : ''))
+/**
+ * A picture with a name (the stop, the place, the trip) is an image with that name. One without is decoration, so it
+ * is hidden from screen readers rather than announced as an unnamed image.
+ */
+const svg = computed(() => {
+  if (!seen.value || !props.scene) return ''
+  const label = props.label?.trim() || ''
+  const out = drawScene(props.scene, props.tod || 'day', label)
+  return label ? out : out.replace(' role="img" aria-label=""', ' aria-hidden="true"')
+})
 </script>
 
 <template>

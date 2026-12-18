@@ -21,21 +21,34 @@ public log: what is done, what comes next, and where to pick it up again. Decisi
 
 ## Current position
 
-Phase 0, preflight.
+Phase 4, building slices. Slice 01 merged; 03, 07 and 08 being built; the ruling on the Codex challenge is being written into decisions.md.
 
 ## Phases
 
-- [ ] 0. Preflight: tools, baseline, tag, this file deployed
-- [ ] 1. Understand: every screen at 390 and 320 px, light and dark, its states, and task walkthroughs
-- [ ] 2. Competitor research ([research.md](research.md))
-- [ ] 3. Debate and decide, area by area ([decisions.md](decisions.md))
-- [ ] 4. Build in slices
+- [x] 0. Preflight: tools, baseline, tag, this file deployed (deploy of 9adb450 green, live smoke ok in Chromium and WebKit)
+- [x] 1. Understand: 42 screens and states at 390 and 320 px, light and dark, both engines; seven tasks walked ([audit.md](audit.md))
+- [x] 2. Competitor research ([research.md](research.md)): 4 researchers and a writer, 125 sources
+- [x] 3. Debate and decide, area by area: 54 agents, then a reconciled plan challenged by a second model ([decisions.md](decisions.md))
+- [ ] 4. Build in slices (in progress)
 - [ ] 5. Final validation and [REPORT.md](REPORT.md)
 
 ## Baseline (`main` at `ee91398`)
 
-Filled in when the baseline gate finishes.
+- Unit tests: 461 of 461 pass (18 files). Typecheck: clean. `npm run generate`: builds (default and memory backend).
+- E2E (Playwright Chromium, phone size), against the served build: smoke 56/56, costs 50/50, day 103/103,
+  game 124/124, changes 22/22, places 47/47, ui 38/38, group 76/76, friends 67/67, meet 21/21.
+- Already failing before the run: landing 37 of 39. Two Settings checks expect one sample trip, and `main` now ships
+  several (Rome, Berlin, Munich): "Settings offers the sample trip while it isn't on the device, and Add puts it there"
+  (a strict-mode locator now matches four buttons) and "Settings: Your data ... offers the sample it already has".
+  Confirmed when run alone. Not in CI.
+- Emulator suites (cloud, social-cloud): not runnable on this Mac (firebase-tools needs Java 21, Java 17 is installed).
+  The "Cloud sync tests" workflow runs them on GitHub for every pushed branch that touches the app; it was green on
+  `ee91398`.
 
 ## Slices
 
-None yet.
+Each slice is one `--no-ff` merge on `main`: `git revert -m 1 <merge>` undoes it alone.
+
+| # | Slice | Branch | Status |
+|---|---|---|---|
+| 01 | A solid, readable shell in sunlight | `ux/01-shell-sunlight` | Merged after 3 of 3 judges said better; axe violations on its 12 scenes 45 to 0 |
