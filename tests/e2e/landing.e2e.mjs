@@ -671,9 +671,17 @@ function twoBuilds() {
     if (name === 'B') {
       const sw = join(dir, 'sw.js')
       const text = readFileSync(sw, 'utf8')
-      const rev = /url:"\/",revision:"([^"]+)"/.exec(text)?.[1]
-      assert(rev, 'no revision for "/" in sw.js')
-      writeFileSync(sw, text.replaceAll(`revision:"${rev}"`, 'revision:"build-b"'))
+      assert(/url:"\/",revision:"[^"]+"/.test(text), 'no revision for "/" in sw.js')
+      // Every page of B differs from A (its stamp), so, as in a real new build, every page entry (a URL with no file
+      // extension, "/" included) gets a new revision. Matching only the entries that share "/"'s revision missed a page
+      // prerendered a millisecond later (its HTML carries its own prerenderedAt), so B kept A's copy of that page.
+      let pages = 0
+      writeFileSync(sw, text.replace(/url:"([^"]*)",revision:"([^"]+)"/g, (entry, url, rev) => {
+        if (url !== '/' && /\.[a-z0-9]+$/i.test(url)) return entry
+        pages++
+        return `url:"${url}",revision:"build-b-${rev}"`
+      }))
+      assert(pages > 1, `only ${pages} page entries in sw.js`)
       const latest = join(dir, '_nuxt/builds/latest.json')
       try {
         writeFileSync(latest, JSON.stringify({ ...JSON.parse(readFileSync(latest, 'utf8')), id: 'build-b', timestamp: Date.now() }))
