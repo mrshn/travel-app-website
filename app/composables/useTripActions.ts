@@ -9,7 +9,7 @@ import { COST_CATS, COST_MAX, costCatForKind, costDayFor, costHints, costLoggedF
 import { placeIsCollectable, placeLinksForStop, placeSetOf } from '#shared/utils/places'
 import { findStop, resolveStop, type ResolvedStop } from '#shared/utils/plan'
 import { fmtDate, tripMoment } from '#shared/utils/time'
-import type { ToastAction } from './useToast'
+import { undoSig, type ToastAction } from './useToast'
 
 /** A cost as the pad and the one-tap buttons give it. */
 export interface CostInput {
@@ -189,17 +189,20 @@ export function useTripActions() {
     if ((before?.status ?? null) === (status ?? null)) return
     const had = new Set(v.stamps.value.keys())
     v.mark(stop.id, status)
-
-    const undo = {
+    // Undo puts back the mark there was only while the mark set here is still the stop's (not changed since, here
+    // or by a sync).
+    const set = undoSig(v.progress.value.stops[stop.id])
+    const undo: ToastAction = {
       label: 'Undo',
       run: () => (before ? v.mark(stop.id, before.status, before.at) : v.mark(stop.id, null)),
+      valid: () => undoSig(v.progress.value.stops[stop.id]) === set,
     }
     if (status === 'skipped') {
-      toast(`Skipped: ${stop.title}`, { tone: 'info', actions: [undo] })
+      toast(`Skipped: ${stop.title}`, { tone: 'info', actions: [undo], keep: true })
       return
     }
     if (!status) {
-      toast(`Unticked: ${stop.title}`, { tone: 'info', actions: [undo] })
+      toast(`Unticked: ${stop.title}`, { tone: 'info', actions: [undo], keep: true })
       return
     }
     const stamped = v.stamps.value
@@ -211,7 +214,7 @@ export function useTripActions() {
     if (exact > 0) actions.push({ label: `Log ${money(exact, trip.currency)}`, run: () => logStopCost(stop, exact) })
     else if (offer?.options.length) actions.push({ label: 'Add cost', run: () => sheet.open({ stopId: stop.id, dayId: stop.dayId }) })
     actions.push(undo)
-    toast(`Done: ${stop.title}${suffix}`, { tone: 'ok', actions })
+    toast(`Done: ${stop.title}${suffix}`, { tone: 'ok', actions, keep: true })
   }
 
   /** Ticks or unticks a booking; a tick says "Booked. One less thing." with "Log €25" when it has one price, and Undo. */
@@ -238,8 +241,9 @@ export function useTripActions() {
         },
       })
     }
-    actions.push({ label: 'Undo', run: () => v.toggleBooking(b.id, false) })
-    toast('Booked. One less thing.', { tone: 'ok', actions })
+    // Undo unticks only while it is still ticked.
+    actions.push({ label: 'Undo', run: () => v.toggleBooking(b.id, false), valid: () => !!v.progress.value.bookings[b.id] })
+    toast('Booked. One less thing.', { tone: 'ok', actions, keep: true })
   }
 
   /** Logs a cost; returns its id ('' when the amount can't be logged). Toast "Added €3.50 · Food" with Undo. */
@@ -280,7 +284,13 @@ export function useTripActions() {
       const over = costToCents(today.spent) - costToCents(today.planned)
       if (over > 0) line += ` · ${moneyExact(over / 100, trip.currency)} over today's plan`
     }
-    toast(line, { tone: 'ok', actions: [{ label: 'Undo', run: () => v.removeExpense(id) }] })
+    // Undo removes the cost only while it is as it was logged: an edit since (here or from a sync) keeps it.
+    const logged = undoSig(v.progress.value.expenses?.[id])
+    toast(line, {
+      tone: 'ok',
+      actions: [{ label: 'Undo', run: () => v.removeExpense(id), valid: () => undoSig(v.progress.value.expenses?.[id]) === logged }],
+      keep: true,
+    })
     return id
   }
 

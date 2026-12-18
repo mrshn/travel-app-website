@@ -44,7 +44,7 @@ export function useLiveAlerts(v: TripView) {
   async function notify(title: string, body: string, tag: string) {
     if (sent.has(tag)) return
     sent.add(tag)
-    toast(`${title}: ${body}`, { tone: 'warn', ms: 8000 })
+    toast(`${title}: ${body}`, { tone: 'warn', ms: 8000, keep: true })
     try {
       navigator.vibrate?.([180, 90, 180])
     }

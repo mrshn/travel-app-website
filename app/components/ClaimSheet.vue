@@ -64,7 +64,13 @@ function start() {
   const query: Record<string, unknown> = { ...route.query, claim: id }
   delete query.kind
   void router.replace({ query: query as typeof route.query })
-  toast('Claim started. It saves as you go.', { tone: 'ok', actions: [{ label: 'Undo', run: () => v.removeClaim(id) }] })
+  // Undo deletes the claim only while it is untouched: once you (or a sync) changed it, it stays.
+  const fresh = undoSig(v.progress.value.claims?.[id])
+  toast('Claim started. It saves as you go.', {
+    tone: 'ok',
+    actions: [{ label: 'Undo', run: () => v.removeClaim(id), valid: () => !(dirty && draft.value?.id === id) && undoSig(v.progress.value.claims?.[id]) === fresh }],
+    keep: true,
+  })
 }
 watch([isNew, () => v.trip.value?.id], start, { immediate: true })
 
