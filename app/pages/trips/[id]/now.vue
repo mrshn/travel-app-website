@@ -856,6 +856,9 @@ const s = v.summary
 .ttl { font-size: clamp(22px, 5.8vw, 30px); font-weight: 700; line-height: 1.12; letter-spacing: -.01em; text-shadow: 0 2px 16px rgba(0, 0, 0, .4); }
 /* The title opens the stop's details, as Details does. */
 .ttl-btn { display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; text-shadow: inherit; cursor: pointer; }
+/* Its 44 px touch area (.hit) reaches over the progress bar just below: lift it above the bar so a tap there
+   opens Details and the area is whole. The ::after is transparent, so nothing changes on screen. */
+.ttl-btn.hit { position: relative; z-index: 1; }
 .ttl-btn:focus-visible { outline-color: var(--on-art); }
 .prog { display: flex; align-items: center; gap: 10px; margin-top: 2px; min-height: 4px; }
 .prog .bar { flex: 1; }
