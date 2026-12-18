@@ -182,15 +182,16 @@ onBeforeUnmount(() => typeof cancelAnimationFrame !== 'undefined' && cancelAnima
 watch(() => day.value?.id, () => (restOpen.value = false))
 
 /**
- * The sun as plain text on the clock line ("Sunset 18:38"); its own strip, with the time left, only in the last
- * 45 min before sunset and when no heads-up shows. A heads-up about the sunset says it already.
+ * The sun as plain text on the clock line ("Sunset 18:38"), only within 4 h of sunset (in the morning it is hours
+ * away and would only crowd the most-read line); its own strip, with the time left, only in the last 45 min before
+ * sunset and when no heads-up shows. A heads-up about the sunset says it already.
  */
 const sun = computed(() => {
   const s = day.value?.sun
   if (!s) return null
   const mm = minutes.value
   if (mm < s.rise) return { line: `Sunrise ${fmtClock(s.rise)}`, strip: '' }
-  if (mm < s.set) return { line: `Sunset ${fmtClock(s.set)}`, strip: s.set - mm <= 45 ? `Sunset ${fmtClock(s.set)} · in ${fmtDuration(s.set - mm)}` : '' }
+  if (mm < s.set) return { line: s.set - mm <= 240 ? `Sunset ${fmtClock(s.set)}` : '', strip: s.set - mm <= 45 ? `Sunset ${fmtClock(s.set)} · in ${fmtDuration(s.set - mm)}` : '' }
   return null
 })
 const sunStrip = computed(() => (!alerts.value.length && sun.value?.strip) || '')
@@ -405,7 +406,7 @@ const s = v.summary
         </button>
       </div>
 
-      <!-- Heads-ups: the first, cut at two lines with More; the rest fold away, as on Plan -->
+      <!-- Heads-ups: the first, cut at two lines (three under 360 px) with More; the rest fold away, as on Plan -->
       <div v-if="topAlert || sunStrip" :id="alertsId" class="alerts">
         <div v-if="topAlert" class="alert" :class="{ warn: topAlert.tone === 'warn' }">
           <AppIcon :name="topAlert.icon" size="sm" />
@@ -908,8 +909,10 @@ const s = v.summary
 .alert.warn .i { color: var(--warn); }
 .alert.sun { background: var(--surface); border: 1px solid var(--line); color: var(--fg-2); }
 .al-t { flex: 1 1 auto; min-width: 0; }
-/* Two lines at most; More (44 px to the touch, inside the strip's own height) opens the rest in place. */
+/* Two lines at most (three under 360 px, where a short heads-up wraps to three anyway); More (44 px to the touch,
+   inside the strip's own height) opens the rest in place. */
 .al-t.cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+@media (max-width: 359px) { .al-t.cut { -webkit-line-clamp: 3; line-clamp: 3; } }
 .al-more { flex: none; align-self: center; min-height: 44px; margin: -10px -10px -10px 0; padding: 0 10px; color: var(--accent); font-size: 14px; font-weight: 650; }
 .more-alerts { align-self: flex-start; min-height: 44px; margin: -4px 0 -6px -4px; padding: 0 10px 0 6px; color: var(--fg-2); font-size: 14px; }
 /* The sun on the clock line, as plain text. */
