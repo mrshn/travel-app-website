@@ -1188,8 +1188,9 @@ async function honestScreenChecks() {
       }))
       assert(look.theme === theme && look.bg === PAGE_BG[theme] && look.html === PAGE_BG[theme], JSON.stringify(look))
       assert(look.fixed === 'fixed' && look.mark, JSON.stringify(look))
-      // The mark comes in after 400 ms, so a fast start is only a calm page in the right colour.
-      await until('the mark', () => d.page.evaluate(() => getComputedStyle(document.querySelector('#travels-loading svg')).opacity === '1'), 3000)
+      // The mark comes in 400 ms after the load began, so a fast start is only a calm page in the right colour.
+      await until('the mark', () => d.page.evaluate(() => document.getElementById('travels-loading').hasAttribute('data-late')
+        && getComputedStyle(document.querySelector('#travels-loading svg')).opacity === '1'), 3000)
       assert(!(await d.page.locator('#__nuxt').evaluate(el => el.children.length)), 'the app started while its scripts were held')
       await d.page.unroute('**/_nuxt/**')
       for (const r of held) await r.continue().catch(() => {})
@@ -1200,6 +1201,19 @@ async function honestScreenChecks() {
       assert(!d.errors.length, d.errors.join(' / '))
     })
     await ctxClose(d)
+  }
+
+  if (srv) {
+    await check('E4 the built page sets the theme in a script ahead of every stylesheet, so it holds from the first paint; the loading screen has no script and asks no other host', async () => {
+      const html = readFileSync(join(ROOT, '.output/public/index.html'), 'utf8')
+      const boot = html.indexOf('travel:theme')
+      const firstSheet = html.indexOf('rel="stylesheet"')
+      assert(boot > 0 && firstSheet > 0 && boot < firstSheet && boot < html.indexOf('<body'), `theme script at ${boot}, first stylesheet at ${firstSheet}`)
+      const loader = html.slice(html.indexOf('<div id="__nuxt-loader">'))
+      const end = loader.indexOf('<div id="teleports">')
+      const own = loader.slice(0, end > 0 ? end : undefined)
+      assert(own.includes('id="travels-loading"') && !own.includes('<script') && !/https?:\/\//.test(own.replace('http://www.w3.org/2000/svg', '')), 'the loading screen')
+    })
   }
 
   {

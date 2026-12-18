@@ -1,6 +1,19 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 const base = process.env.NUXT_APP_BASE_URL || '/'
 
+/**
+ * The first script of the page head, ahead of the styles, so it runs before any paint: the saved theme on <html>
+ * (travel:theme holds 'dark', 'light', or 'auto' or nothing: the phone's setting), as the app sets it, so a dark start
+ * never flashes white; and, 400 ms after the load began, data-late on the loading screen
+ * (app/spa-loading-template.html), which brings in the app's mark. Only reads storage.
+ */
+const BOOT_SCRIPT = `(function(){var d=document,t=null;try{t=localStorage.getItem('travel:theme')}catch(e){}`
+  + `var k=t==='dark'||(t!=='light'&&!!window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);`
+  + `d.documentElement.setAttribute('data-theme',k?'dark':'light');`
+  + `var n=window.performance&&performance.now?performance.now():0;`
+  + `setTimeout(function s(){var l=d.getElementById('travels-loading');if(l)l.setAttribute('data-late','');`
+  + `else if(d.readyState==='loading')setTimeout(s,50)},Math.max(0,400-n))})()`
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-09-01',
   ssr: false,
@@ -46,6 +59,7 @@ export default defineNuxtConfig({
         // The name under the Home Screen icon (new installs; an icon already there keeps its name).
         { name: 'apple-mobile-web-app-title', content: 'Travels' },
       ],
+      script: [{ key: 'travels-boot', innerHTML: BOOT_SCRIPT }],
       link: [
         { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` },
         { rel: 'apple-touch-icon', href: `${base}apple-touch-icon.png` },

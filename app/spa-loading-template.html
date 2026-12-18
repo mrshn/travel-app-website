@@ -1,30 +1,21 @@
 <style>
 /* Travels' loading screen (Nuxt shows it until the app mounts, then removes it): the page background in the saved
-   theme, and the app's mark, shown only after 400 ms so a fast start is a calm empty page. Inline only: no fonts, no
-   other host. Removed with this element, so none of it outlives the start. */
+   theme, and the app's mark, which comes in only 400 ms after the load began, so a fast start is a calm empty page.
+   The theme (data-theme on <html>) and the 400 ms (data-late here) are set by the tiny script at the top of the page
+   head (nuxt.config.ts), which runs before any styles load. Inline only: no fonts, no other host, no script here, so
+   nothing waits on it. Removed with this element, so none of it outlives the start. */
 html { background: #F2F3F0; }
 html[data-theme="dark"] { background: #111315; color-scheme: dark; }
 #travels-loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); background: #F2F3F0; }
 html[data-theme="dark"] #travels-loading { background: #111315; }
 /* Once the app has drawn anything, this screen is gone even if Nuxt has not removed it yet. */
 #__nuxt:not(:empty) ~ #__nuxt-loader { display: none; }
-#travels-loading svg { width: 64px; height: 64px; opacity: 0; animation: travels-loading-in .35s ease-out .4s forwards; }
-@keyframes travels-loading-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
-@keyframes travels-loading-show { to { opacity: 1; } }
+#travels-loading svg { width: 64px; height: 64px; opacity: 0; transform: scale(.94); transition: opacity .35s ease-out, transform .35s ease-out; }
+#travels-loading[data-late] svg { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) {
-  #travels-loading svg { animation: travels-loading-show 0s linear .4s forwards; }
+  #travels-loading svg { transform: none; transition: none; }
 }
 </style>
-<script>
-// The saved theme before the first paint ('dark', 'light', or 'auto' or nothing: the phone's setting), on <html> as
-// the app sets it, so a dark-mode start never flashes white.
-(function () {
-  var t = null
-  try { t = localStorage.getItem('travel:theme') } catch (e) {}
-  var dark = t === 'dark' || (t !== 'light' && !!window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
-})()
-</script>
 <div id="travels-loading" aria-hidden="true">
   <svg viewBox="0 0 64 64" width="64" height="64">
     <rect width="64" height="64" rx="15" fill="#8A1538" />
