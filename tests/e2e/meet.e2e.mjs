@@ -468,11 +468,11 @@ await test('M5 Ask people to join in the stop sheet: a meetup with the stop\'s t
 
 // ---------- M5b: the stop sheet's footer on an installed iPhone ----------
 
-/** Where the stop sheet's footer buttons are, and whether a tap at each one's centre lands on it. */
+/** Where the stop sheet's footer buttons (not the place card's Directions in the body) are, and whether a tap at each one's centre lands on it. */
 const footReach = sheet => sheet.evaluate((el) => {
   const b = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-b')) || 0
   return ['Directions', 'Edit stop'].map((name) => {
-    const btn = [...el.querySelectorAll('a, button')].find(x => x.textContent.trim() === name)
+    const btn = [...el.querySelectorAll('.foot a, .foot button')].find(x => x.textContent.trim() === name)
     if (!btn) return { name, missing: true }
     const r = btn.getBoundingClientRect()
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
