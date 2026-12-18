@@ -552,6 +552,8 @@ try {
         assert(await dir.count() === 1, 'no "Directions to Pantheon" link in the hero')
         assert(flat(await dir.innerText()) === 'To Pantheon', `reads "${await dir.innerText()}"`)
         assert(await dir.locator('svg').count() === 1, 'no directions icon')
+        const full = await dir.locator('.dir-l').evaluate(el => el.scrollWidth <= el.clientWidth + 1)
+        assert(full, 'at 390 px "To Pantheon" is cut')
         const url = new URL(await dir.getAttribute('href'))
         assert(url.searchParams.get('destination') === '41.8986,12.4769', `goes to ${url.searchParams.get('destination')}`)
         assert(flat(await hero.locator('.ttl').innerText()).startsWith('Ponte'), 'the hero is not the walk')
@@ -599,8 +601,8 @@ try {
           }
         })
         const d = await done.boundingBox()
-        // "Pantheon" fits whole at 320 px; a longer name would end in an ellipsis, never wrap.
-        assert(m.text === 'To Pantheon' && m.lines === 1 && m.inside && m.ellipsis && m.full, JSON.stringify(m))
+        // At 320 px the half-width button may cut the name ("To Panth…"): one line, with an ellipsis, never a wrap.
+        assert(m.text === 'To Pantheon' && m.lines === 1 && m.inside && m.ellipsis, JSON.stringify(m))
         assert(m.h === 48 && d && Math.abs(d.height - m.h) < 1 && Math.abs(d.width - m.w) <= 1, `Directions ${m.w} x ${m.h}, Done ${d?.width} x ${d?.height}`)
         assert(d && Math.abs(d.y - (await dir.boundingBox()).y) < 1 && d.x < (await dir.boundingBox()).x, 'Directions is not beside Done')
         assert(m.right <= 320, `the button reaches ${m.right}`)

@@ -533,7 +533,7 @@ const s = v.summary
                 <button v-if="guide.mode === 'at'" class="btn ok lg" type="button" @click="mark(focus, 'done', $event)">
                   <AppIcon name="check" />Done
                 </button>
-                <a v-if="dirStop?.place" class="btn lg dir" :class="guide.mode === 'at' ? '' : 'primary'" :href="directionsTo(dirStop)" target="_blank" rel="noopener" :aria-label="`Directions to ${dirStop.title}`">
+                <a v-if="dirStop?.place" class="btn lg" :class="guide.mode === 'at' ? '' : 'primary'" :href="directionsTo(dirStop)" target="_blank" rel="noopener" :aria-label="`Directions to ${dirStop.title}`">
                   <AppIcon name="navigate" /><span class="dir-l">{{ dirLabel }}</span>
                 </a>
                 <button v-else-if="whereToMeet && target" class="btn lg" :class="guide.mode === 'at' ? '' : 'primary'" type="button" @click="sheet.open(target.id)">
@@ -989,8 +989,6 @@ const s = v.summary
 .acts-2 .btn { min-height: 44px; padding: 0 10px; gap: 6px; }
 @media (max-width: 359px) {
   .acts .btn.lg { padding: 0 8px; gap: 6px; }
-  /* Room for "To Pantheon" in the half-width button at 320 px: the same box, a little less inner space. */
-  .acts .btn.lg.dir { padding: 0 4px; gap: 4px; }
 }
 .mode-go.u-late .hero-body, .mode-go.u-now .hero-body { background: color-mix(in srgb, var(--bad-soft) 60%, var(--surface)); }
 
