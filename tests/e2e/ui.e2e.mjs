@@ -8,6 +8,10 @@
 //       stamped Pantheon card on Places; G4 the Churches header reads "Complete"
 //   O1  the generated site's map offline (--build only); O2 the service worker leaves Firebase's sign-in pages
 //       under /__/ to the network (--build only); Q1 no network hosts beyond the app's own services
+//   SOS1 offline from a cold start, the Berlin trip's SOS: the home card under the numbers with its address, and Take me
+//        home going to the home pin (--build only); SOS2 the 112 card's text at 4.5:1 in light and dark; SOS3 Take
+//        me home above the tab bar with the iPhone's safe areas; SOS4 Trip settings' pin line, and its warning
+//        when only the address text changed
 // and the wave-2 fixes: toasts keep clear of the cost pad, a sheet in the URL takes focus, light faint text at
 // 4.5:1, the Guide's headings, read-only stars, the segmented controls' focus ring.
 // Every check opens its own phone (390 x 844, DPR 2, touch, Europe/Rome): Seed S at live Fri 9 Oct 16:40 unless
@@ -998,6 +1002,143 @@ if (BUILD) {
       assert(got.every(g => !g.fromServiceWorker), `answered by the service worker: ${JSON.stringify(got.filter(g => g.fromServiceWorker))}`)
     }))
 }
+
+// ---------- SOS: the way home ----------
+
+/** The Berlin trip as it ships (app/data/berlin-nye.ts, read as text; the file must not be edited). */
+const BERLIN = (() => {
+  const src = readFileSync(join(ROOT, 'app/data/berlin-nye.ts'), 'utf8')
+  const body = src.slice(src.indexOf('export const berlinNyeTrip'))
+  const at = body.indexOf('home: {')
+  const home = body.slice(at, body.indexOf('}', at))
+  const pick = (re, text) => re.exec(text)?.[1]
+  return {
+    id: pick(/id: '([^']+)'/, body),
+    title: pick(/title: '([^']+)'/, body),
+    lat: Number(pick(/lat: (-?[\d.]+)/, home)),
+    lng: Number(pick(/lng: (-?[\d.]+)/, home)),
+    address: pick(/address: '([^']+)'/, home),
+  }
+})()
+
+/** Adds the Berlin sample trip from Settings, as a person does. */
+async function addBerlin(page) {
+  await open(page, '/settings')
+  await page.getByRole('button', { name: `Add the sample trip: ${BERLIN.title}` }).click()
+  await until(() => page.evaluate(id => JSON.parse(localStorage.getItem('travel:trips:v1') || '[]').some(t => t.id === id), BERLIN.id), 'the Berlin trip was not added')
+}
+
+/** The SOS page's home card: its text, the Take me home link's destination, what follows the calls and the fix link. */
+async function homeCard(page) {
+  const home = page.locator('.sos-page section.home')
+  await home.waitFor({ timeout: 15000 })
+  const href = await home.getByRole('link', { name: 'Take me home' }).getAttribute('href')
+  const fix = page.getByRole('link', { name: 'Wrong place? Fix the address and the pin in Trip settings' })
+  return {
+    text: flat(await home.innerText()),
+    url: new URL(href),
+    driver: await home.getByRole('button', { name: 'Show the driver' }).count(),
+    order: await page.evaluate(() => {
+      const calls = document.querySelector('.sos-page .calls')
+      const home = document.querySelector('.sos-page section.home')
+      return { afterCalls: calls?.nextElementSibling === home, fixNext: home?.nextElementSibling?.matches('a.fix') ?? false }
+    }),
+    fixHref: await fix.getAttribute('href'),
+    fixHeight: (await fix.boundingBox())?.height ?? 0,
+  }
+}
+
+if (BUILD) {
+  await test('SOS1 offline, from a cold start: the Berlin trip\'s SOS shows the home card under the numbers with its address, Take me home goes to the home pin, and "Wrong place?" leads to Trip settings', () =>
+    withDevice({ at: null, sw: true }, async ({ ctx, page, errors }) => {
+      await addBerlin(page)
+      await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 20000 })
+      await ctx.setOffline(true)
+      await page.close()
+      const cold = await ctx.newPage()
+      cold.on('pageerror', e => errors.push(String(e?.message ?? e)))
+      await cold.goto(new URL(`trips/${BERLIN.id}/sos`, BASE).href, { waitUntil: 'domcontentloaded' })
+      await ready(cold)
+      assert(await cold.evaluate(() => navigator.onLine === false), 'the page is not offline')
+      const h = await homeCard(cold)
+      assert(h.text.includes(flat(BERLIN.address)), `home card: ${h.text}`)
+      assert(`${h.url.origin}${h.url.pathname}` === 'https://www.google.com/maps/dir/', `Take me home: ${h.url.href}`)
+      assert(h.url.searchParams.get('destination') === `${BERLIN.lat},${BERLIN.lng}`, `destination ${h.url.searchParams.get('destination')}, the pin is ${BERLIN.lat},${BERLIN.lng}`)
+      assert(h.order.afterCalls && h.order.fixNext, `order: ${JSON.stringify(h.order)}`)
+      assert(h.fixHref === `/trips/${BERLIN.id}/settings`, `Wrong place? goes to ${h.fixHref}`)
+      assert(h.fixHeight >= 44, `Wrong place? is ${h.fixHeight} px tall`)
+      assert(!h.driver, 'Show the driver shows on a trip with no driver card')
+      assert(!errors.length, errors.join(' / '))
+    }))
+}
+
+for (const dark of [false, true]) {
+  await test(`SOS2 ${dark ? 'dark' : 'light'}: every text on the 112 card is 4.5:1 or more against its red`, () =>
+    withDevice({ dark }, async ({ page }) => {
+      await open(page, 'sos')
+      const got = await page.evaluate(() => {
+        const rgb = c => (/rgba?\(([^)]+)\)/.exec(c)?.[1] ?? '').split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number)
+        const lum = ([r, g, b]) => {
+          const f = (v) => {
+            const s = v / 255
+            return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+          }
+          return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+        }
+        const card = document.querySelector('.sos-page .call.big')
+        if (!card) return null
+        const bg = rgb(getComputedStyle(card).backgroundColor)
+        return [...card.querySelectorAll('b, span')].filter(el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())).map((el) => {
+          const [x, y] = [lum(rgb(getComputedStyle(el).color)), lum(bg)].sort((p, q) => q - p)
+          return { text: el.textContent.trim().slice(0, 20), ratio: Math.round((x + 0.05) / (y + 0.05) * 100) / 100 }
+        })
+      })
+      assert(got?.length >= 2, `112 card texts: ${JSON.stringify(got)}`)
+      const low = got.filter(t => t.ratio < 4.5)
+      assert(!low.length, `under 4.5:1: ${JSON.stringify(low)}`)
+    }))
+}
+
+for (const dark of [false, true]) {
+  await test(`SOS3 ${dark ? 'dark' : 'light'}, 390 x 844 with 47/34 px safe areas: the Berlin trip's Take me home sits above the tab bar, and a tap at its centre lands on it`, () =>
+    withDevice({ dark }, async ({ page, errors }) => {
+      await addBerlin(page)
+      await open(page, `/trips/${BERLIN.id}/sos`)
+      await notch(page)
+      const r = await page.evaluate(() => {
+        const a = [...document.querySelectorAll('.sos-page a')].find(x => x.textContent.trim() === 'Take me home')
+        const bar = document.querySelector('.tabbar')
+        if (!a || !bar) return null
+        const ar = a.getBoundingClientRect()
+        const hit = document.elementFromPoint(ar.left + ar.width / 2, ar.top + ar.height / 2)
+        return { top: Math.round(ar.top), bottom: Math.round(ar.bottom), bar: Math.round(bar.getBoundingClientRect().top), scrolled: scrollY, lands: a.contains(hit), on: hit ? `${hit.tagName}.${hit.className}` : null }
+      })
+      assert(r, 'no Take me home or no tab bar')
+      assert(r.scrolled === 0 && r.top >= 0 && r.bottom <= r.bar, `Take me home ${r.top} to ${r.bottom}, the tab bar from ${r.bar}`)
+      assert(r.lands, `a tap at its centre lands on ${r.on}`)
+      assert(!errors.length, errors.join(' / '))
+    }))
+}
+
+await test('SOS4 Trip settings: under the map, "Take me home and Getting back go to this pin"; an address-only change warns to move the pin, and moving it clears the warning', () =>
+  withDevice({}, async ({ page, errors }) => {
+    await open(page, 'settings')
+    const line = page.locator('.mapbox + .pinline')
+    await line.waitFor()
+    const said = async () => ({ text: flat(await line.innerText()), warn: await line.evaluate(el => el.classList.contains('warn')) })
+    const calm = { text: 'Take me home and Getting back go to this pin, not to the address text.', warn: false }
+    const warn = { text: 'You changed the address. Move the pin to the same place.', warn: true }
+    assert(same(await said(), calm), `at first: ${JSON.stringify(await said())}`)
+    const stored = () => page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('travel:trips:v1') || '[]').map(t => t.home)))
+    const before = await stored()
+    await page.getByLabel('Address', { exact: true }).fill('Via Milazzo 1, 00185 Roma')
+    await until(async () => same(await said(), warn), `after an address-only change: ${JSON.stringify(await said())}`)
+    assert(await stored() === before, 'typing the address saved something')
+    await page.getByPlaceholder(/paste a Google Maps link/).fill('41.9031, 12.5024')
+    await page.getByRole('button', { name: 'Use', exact: true }).click()
+    await until(async () => same(await said(), calm), `after moving the pin: ${JSON.stringify(await said())}`)
+    assert(!errors.length, errors.join(' / '))
+  }))
 
 // ---------- Q1: no new network hosts ----------
 

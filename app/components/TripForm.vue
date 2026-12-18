@@ -40,7 +40,18 @@ function initial(): TripFormValue {
   }
 }
 const f = reactive<TripFormValue>(initial())
-watch(() => props.trip?.id, () => Object.assign(f, initial()))
+/** The place to stay as this edit began: the pin line warns when only the address text has changed since. */
+const homeAtStart = ref({ ...f.home })
+watch(() => props.trip?.id, () => {
+  Object.assign(f, initial())
+  homeAtStart.value = { ...f.home }
+})
+/** Directions go to the pin, never to the address text: a new address with the old pin still leads to the old place. */
+const pinBehind = computed(() => {
+  const was = homeAtStart.value
+  const address = f.home.address.trim()
+  return !!address && address !== was.address.trim() && f.home.lat === was.lat && f.home.lng === was.lng
+})
 
 const zones = allTimeZones()
 const geo = useGeo()
@@ -170,6 +181,10 @@ function submit() {
         </ClientOnly>
         <span class="maphint small">Tap the map to set it</span>
       </div>
+      <p class="pinline small" :class="{ warn: pinBehind }" aria-live="polite">
+        <AppIcon :name="pinBehind ? 'alert' : 'pin'" size="sm" class="pi" />
+        <span>{{ pinBehind ? 'You changed the address. Move the pin to the same place.' : 'Take me home and Getting back go to this pin, not to the address text.' }}</span>
+      </p>
       <div class="row wrap">
         <input v-model="paste" class="input grow" placeholder="…or paste a Google Maps link / “lat, lng”" @keydown.enter.prevent="applyPaste">
         <button class="btn" type="button" :disabled="!paste" @click="applyPaste">
@@ -219,6 +234,9 @@ function submit() {
 .tform { display: flex; flex-direction: column; gap: 14px; }
 .mapbox { position: relative; height: 220px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
 .maphint { position: absolute; left: 10px; top: 10px; z-index: 500; padding: 4px 10px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); pointer-events: none; font-weight: 600; }
+.pinline { display: flex; align-items: flex-start; gap: 6px; margin-top: -4px; color: var(--fg-2); line-height: 1.4; }
+.pinline .pi { flex: none; margin-top: 1px; }
+.pinline.warn { color: var(--warn); font-weight: 600; }
 .covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
 .cv { height: 64px; border-radius: 12px; border: 0; padding: 0; outline: 1px solid var(--line); }
 .cv[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 1px; }
