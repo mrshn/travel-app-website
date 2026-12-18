@@ -140,6 +140,31 @@ const dayMoney = computed(() => {
   }
 })
 
+// ---------- the stop just saved in the editor ----------
+/**
+ * After a Save or an Add in the stop editor (it sets `plan:flash`), once the editor and the stop sheet are gone:
+ * the stop scrolls into view and is outlined for 2 s. A stop not on the day shown (a hidden small step) is let go.
+ */
+const flash = useState<{ id: string } | null>('plan:flash', () => null)
+const flashId = ref('')
+let flashTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => [flash.value, route.query.edit, route.query.stop, stops.value] as const, async ([f, edit, stop]) => {
+  if (!f || edit || stop) return
+  flash.value = null
+  if (!stops.value.some(s => s.id === f.id)) return
+  await nextTick()
+  const el = document.getElementById(`stop-${f.id}`)
+  if (!el) return
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+  clearTimeout(flashTimer)
+  flashId.value = f.id
+  flashTimer = setTimeout(() => {
+    flashId.value = ''
+  }, 2000)
+}, { immediate: true })
+onBeforeUnmount(() => clearTimeout(flashTimer))
+
 // Scroll to a stop when arriving with #stop-…
 onMounted(() => {
   const id = route.hash?.replace('#', '')
@@ -253,6 +278,7 @@ onMounted(() => {
               :state="plan.states[s.id] ?? 'upcoming'"
               :feedback="v.progress.value.feedback[s.id]"
               :last="i === stops.length - 1"
+              :class="{ flash: flashId === s.id }"
               @open="sheet.open(s.id)"
               @toggle="toggle(s)"
             />
@@ -421,6 +447,15 @@ onMounted(() => {
 .tl-h { padding: 0 2px; }
 .tl { padding: 6px 6px 6px 0; margin: 0; }
 .add { border-style: dashed; }
+/* The stop just saved in the editor, outlined for 2 s (the tint fades; no motion under reduced motion). */
+.tl > .flash { border-radius: 14px; outline: 2px solid var(--accent); outline-offset: -2px; animation: stop-saved 2s ease-out both; }
+@keyframes stop-saved {
+  from { background: var(--accent-soft); }
+  to { background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl > .flash { animation: none; }
+}
 /* Its own layer: the expand button (z-index 500) stays inside the card, under the header and the tab bar. */
 .mapcard { position: relative; height: 280px; overflow: hidden; isolation: isolate; }
 @media (min-width: 960px) { .mapcard { height: 340px; } }

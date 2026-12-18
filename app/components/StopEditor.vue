@@ -4,12 +4,14 @@ import { parseLatLng } from '#shared/utils/geo'
 import { placeFirstClock } from '#shared/utils/places'
 import { editableStops, findStop, slugify, uid } from '#shared/utils/plan'
 import { socialFirstName } from '#shared/utils/social'
-import { fmtClock } from '#shared/utils/time'
+import { fmtClock, fmtDuration } from '#shared/utils/time'
 
 const v = useTripView()
 const route = useRoute()
 const editor = useQueryState('edit')
 const geo = useGeo()
+/** The stop Plan scrolls to and outlines once the editor has closed after a Save or an Add (plan.vue reads it). */
+const flash = useState<{ id: string } | null>('plan:flash', () => null)
 
 const isNew = computed(() => editor.value.value === 'new')
 /**
@@ -125,12 +127,36 @@ function formOf(s: Stop, dayId: string): FormState {
   }
 }
 
+// ---------- unsaved edits: a stray tap, a swipe, Escape or × asks before it drops what you typed ----------
+/** The form (and a typed link) as text, to tell whether anything changed since the editor opened. */
+const snap = () => JSON.stringify([f, paste.value])
+const baseline = ref('')
+/** "Discard your changes?" shows in the footer instead of closing. */
+const asking = ref(false)
+const keepBtn = ref<HTMLButtonElement | null>(null)
+let beforeAsk: HTMLElement | null = null
+
+// ---------- Delete: a deliberate second tap, never a double tap ----------
+const armed = ref(false)
+let armedAt = 0
+let armTimer: ReturnType<typeof setTimeout> | undefined
+function disarm() {
+  clearTimeout(armTimer)
+  armTimer = undefined
+  armed.value = false
+}
+
+/** The last start the form held: moving Starts moves Ends by as much (see the watch below). */
+let lastStart: number | undefined
+
 /** The form as it opened on a stored stop: Save compares each field with it to tell what you changed. */
 let opened: FormState | null = null
 
 function load() {
   const t = v.trip.value
   opened = null
+  asking.value = false
+  disarm()
   if (!t || !open.value) return
   paste.value = ''
   pasteError.value = false
@@ -161,6 +187,8 @@ function load() {
     const at = route.query.at
     if (typeof at === 'string' && /^\d{1,2}:\d{2}$/.test(at)) f.start = at.padStart(5, '0')
   }
+  lastStart = fromInput(f.start)
+  baseline.value = snap()
   fitKey.value++
 }
 watch(() => [editor.value.value, v.trip.value?.id], load, { immediate: true })
@@ -221,6 +249,59 @@ const startMin = computed(() => fromInput(f.start))
 const endMin = computed(() => fromInput(f.end))
 const valid = computed(() => f.title.trim().length > 0 && startMin.value !== undefined && !!f.dayId)
 const endBeforeStart = computed(() => endMin.value !== undefined && startMin.value !== undefined && endMin.value <= startMin.value)
+
+/** Where a plan day ends: 05:00 the next morning (fromInput counts the small hours as that night). */
+const DAY_END = 1740
+/**
+ * Moving Starts keeps the stop's length: Ends moves by as much, unless that would take it past 05:00 the next
+ * morning; then Ends stays, and the duration line shows the new length.
+ */
+watch(() => f.start, (val) => {
+  const s = fromInput(val)
+  if (s === undefined) return
+  const prev = lastStart
+  lastStart = s
+  if (prev === undefined || s === prev) return
+  const e = fromInput(f.end)
+  if (e === undefined || e <= prev) return
+  const next = e + (s - prev)
+  if (next > s && next < DAY_END) f.end = toInput(next)
+})
+
+/** "1 h 15 min", while the end is after the start. */
+const duration = computed(() => (startMin.value !== undefined && endMin.value !== undefined && endMin.value > startMin.value ? fmtDuration(endMin.value - startMin.value) : ''))
+/** The small-hours rule, said only when a time before 05:00 is in the form. */
+const nightHint = computed(() => [f.start, f.end].some(t => /^0[0-4]:/.test(t)))
+/**
+ * Another stop of the chosen day (in the version you see) that these times run into: "Overlaps Siesta, 14:30 to
+ * 17:15". It only informs; small logistics steps and stops with no end are left out.
+ */
+const overlap = computed(() => {
+  const s = startMin.value
+  if (s === undefined) return ''
+  const e = endMin.value !== undefined && endMin.value > s ? endMin.value : undefined
+  const self = found.value?.stop.id
+  const hits = dayStops.value
+    .filter(o => o.id !== self && !o.minor && o.end !== undefined && o.end > o.start
+      && (e !== undefined ? o.start < e && s < o.end : o.start <= s && s < o.end))
+    .sort((a, b) => a.start - b.start)
+  const o = hits[0]
+  if (!o) return ''
+  const more = hits.length > 1 ? `, and ${hits.length - 1} more` : ''
+  return `Overlaps ${o.title}, ${fmtClock(o.start)} to ${fmtClock(o.end!)}${more}`
+})
+
+const endId = useId()
+const endErrId = useId()
+const endInput = ref<HTMLInputElement | null>(null)
+/** What the editor says to a screen reader (a refused Save, the delete step, the discard question). */
+const said = ref('')
+function say(text: string) {
+  said.value = ''
+  void nextTick(() => {
+    said.value = text
+  })
+}
 
 const sameTags = (a: StopTag[], b: StopTag[]) => [...a].sort().join() === [...b].sort().join()
 
@@ -291,7 +372,94 @@ function save() {
     v.trips.upsertStop(t.id, m.dayId, cur?.variant ?? variant, next)
   }
   if (tg.isGroup.value && changed) tg.announce(changeLine(before, next, m.dayId))
-  toast(cur ? 'Stop updated' : 'Stop added to your plan', { tone: 'ok' })
+  // `saved`: the first save of an offline spell says it is kept on this phone (online, the words are as before).
+  toast(cur ? 'Stop updated' : 'Stop added to your plan', { tone: 'ok', saved: true })
+  closeAfterSave(next.id, m.dayId)
+}
+
+/** A tap on Save (or Enter) while the end is before the start: focus goes to Ends, and the reason is said. */
+function trySave() {
+  if (endBeforeStart.value) {
+    endInput.value?.focus()
+    say('The end is before the start.')
+    return
+  }
+  save()
+}
+
+/**
+ * After a Save or an Add the editor and the stop sheet under it close. On Plan the day shown becomes the stop's
+ * day, and Plan scrolls to the stop and outlines it. With nothing else to change, closing goes back in history
+ * as before (useQueryState's close), so Back does not reopen the editor.
+ */
+function closeAfterSave(id: string, dayId: string) {
+  const onPlan = /\/plan\/?$/.test(route.path)
+  const q = { ...route.query }
+  const hadStop = !!q.stop
+  delete q.edit
+  delete q.stop
+  if (onPlan) {
+    q.day = dayId
+    flash.value = { id }
+  }
+  if (!hadStop && q.day === route.query.day) editor.close()
+  else void navigateTo({ query: q }, { replace: true })
+}
+
+/** The plan version the stop being edited sits in ("Sat 10"), when it sits in one: Delete removes it from that one. */
+const versionLabel = computed(() => {
+  const k = found.value?.variant
+  return k ? v.trip.value?.variant?.options.find(o => o.id === k)?.label ?? '' : ''
+})
+
+/**
+ * Delete takes two taps: the first turns the button into a red "Tap again to delete" for 4 s, the second deletes.
+ * A second tap within 400 ms of the first is ignored, so a double tap never deletes.
+ */
+function tapDelete() {
+  if (!armed.value) {
+    armed.value = true
+    armedAt = performance.now()
+    clearTimeout(armTimer)
+    armTimer = setTimeout(disarm, 4000)
+    say(versionLabel.value ? `Delete from the ${versionLabel.value} version? Tap again to delete.` : 'Tap again to delete.')
+    return
+  }
+  if (performance.now() - armedAt < 400) return
+  disarm()
+  remove()
+}
+onBeforeUnmount(disarm)
+
+// ---------- closing with unsaved edits ----------
+const dirty = computed(() => open.value && snap() !== baseline.value)
+/** The sheet asks to close (backdrop, a swipe down, Escape, × or Cancel): with unsaved edits it asks first. */
+function requestClose() {
+  if (!dirty.value) {
+    editor.close()
+    return
+  }
+  if (!asking.value) {
+    const a = document.activeElement
+    beforeAsk = a instanceof HTMLElement ? a : null
+    disarm()
+    asking.value = true
+    say('Discard your changes?')
+  }
+  void nextTick(() => keepBtn.value?.focus())
+}
+function keepEditing() {
+  asking.value = false
+  const back = beforeAsk
+  beforeAsk = null
+  void nextTick(() => {
+    if (back?.isConnected) back.focus({ preventScroll: true })
+  })
+}
+function discard() {
+  asking.value = false
+  beforeAsk = null
+  baseline.value = snap()
   editor.close()
 }
 
@@ -299,7 +467,6 @@ function remove() {
   const t = v.trip.value
   if (!t || !found.value) return
   const title = found.value.stop.title
-  if (!confirm(`Delete “${title}” from your plan?`)) return
   v.trips.removeStop(t.id, found.value.day.id, found.value.variant ?? v.variant.value, found.value.stop.id)
   if (tg.isGroup.value) tg.announce(`${socialFirstName(tg.me.value?.name ?? '')} removed “${title}”`)
   toast('Stop deleted')
@@ -311,31 +478,53 @@ function remove() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :title="isNew ? 'Add a stop' : 'Edit stop'" size="lg" @close="editor.close()">
-    <form class="form" @submit.prevent="save">
+  <BottomSheet :open="open" :title="isNew ? 'Add a stop' : 'Edit stop'" size="lg" :guarded="dirty" @close="requestClose">
+    <form class="form" @submit.prevent="trySave">
       <label class="field">
         <span>What</span>
-        <input v-model="f.title" class="input" required placeholder="e.g. Aperitivo at a rooftop bar" autocomplete="off">
+        <input v-model="f.title" class="input" required placeholder="e.g. Aperitivo at a rooftop bar" autocomplete="off" enterkeyhint="done">
       </label>
 
-      <div class="form-grid">
-        <label class="field full">
-          <span>Day</span>
+      <label class="field">
+        <span>Day</span>
+        <span class="daysel">
           <select v-model="f.dayId" class="select">
             <option v-for="d in v.trip.value?.days ?? []" :key="d.id" :value="d.id">{{ fmtDate(d.date, 'short') }} · {{ d.label }}</option>
           </select>
-        </label>
-        <label class="field">
-          <span>Starts</span>
-          <input v-model="f.start" class="input num" type="time" required>
-        </label>
-        <label class="field">
-          <span>Ends <span class="hint">(optional)</span></span>
-          <input v-model="f.end" class="input num" type="time">
-        </label>
-        <p class="hint full small faint">
+          <AppIcon name="chev" size="sm" class="daysel-chev" />
+        </span>
+      </label>
+
+      <div class="when">
+        <div class="times">
+          <label class="field">
+            <span>Starts</span>
+            <input v-model="f.start" class="input num" type="time" required>
+          </label>
+          <div class="field">
+            <label class="lab" :for="endId">Ends <span class="hint">(optional)</span></label>
+            <input
+              :id="endId"
+              ref="endInput"
+              v-model="f.end"
+              class="input num"
+              type="time"
+              :aria-invalid="endBeforeStart || undefined"
+              :aria-describedby="endBeforeStart ? endErrId : undefined"
+            >
+            <p v-if="endBeforeStart" :id="endErrId" class="small bad">
+              The end is before the start.
+            </p>
+          </div>
+        </div>
+        <p v-if="duration" class="tline small">
+          <AppIcon name="clock" size="sm" /><span class="num">{{ duration }}</span>
+        </p>
+        <p v-if="overlap" class="tline small">
+          <AppIcon name="info" size="sm" /><span>{{ overlap }}</span>
+        </p>
+        <p v-if="nightHint" class="small faint">
           Times before 05:00 count as that night (after midnight).
-          <span v-if="endBeforeStart" class="bad">The end is before the start.</span>
         </p>
       </div>
 
@@ -374,7 +563,7 @@ function remove() {
           <span v-if="f.lat !== null" class="small faint num">{{ f.lat.toFixed(4) }}, {{ f.lng?.toFixed(4) }}</span>
         </div>
         <div class="row">
-          <input v-model="paste" class="input grow" placeholder="…or paste a Google Maps link / “41.90, 12.49”" @keydown.enter.prevent="applyPaste">
+          <input v-model="paste" class="input grow" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="…or paste a Google Maps link / “41.90, 12.49”" @keydown.enter.prevent="applyPaste">
           <button class="btn" type="button" :disabled="!paste" @click="applyPaste">
             Use
           </button>
@@ -393,7 +582,7 @@ function remove() {
       <div class="form-grid">
         <label class="field">
           <span>Cost</span>
-          <input v-model="f.cost" class="input" placeholder="e.g. €12 or Free">
+          <input v-model="f.cost" class="input" inputmode="decimal" placeholder="e.g. 12.50">
         </label>
         <div class="field">
           <span>Tags</span>
@@ -417,16 +606,47 @@ function remove() {
       </label>
     </form>
     <template #footer>
-      <button v-if="!isNew" class="btn danger" type="button" aria-label="Delete stop" @click="remove">
-        <AppIcon name="trash" size="sm" /><span class="hide-xs">Delete</span>
-      </button>
-      <span class="grow" />
-      <button class="btn ghost" type="button" @click="editor.close()">
-        Cancel
-      </button>
-      <button class="btn primary" type="button" :disabled="!valid || endBeforeStart" @click="save">
-        <AppIcon name="check" size="sm" />{{ isNew ? 'Add stop' : 'Save' }}
-      </button>
+      <div class="ef">
+        <p class="sr-only" aria-live="assertive">
+          {{ said }}
+        </p>
+        <template v-if="asking">
+          <p class="ef-line">
+            Discard your changes?
+          </p>
+          <div class="ef-row">
+            <button ref="keepBtn" class="btn ghost ef-half" type="button" @click="keepEditing">
+              Keep editing
+            </button>
+            <button class="btn danger ef-half" type="button" @click="discard">
+              Discard
+            </button>
+          </div>
+        </template>
+        <template v-else>
+          <p v-if="armed && versionLabel" class="ef-line small">
+            Delete from the {{ versionLabel }} version?
+          </p>
+          <div class="ef-row">
+            <button v-if="!isNew" class="btn del" :class="{ armed }" type="button" @click="tapDelete">
+              {{ armed ? 'Tap again to delete' : 'Delete stop' }}
+            </button>
+            <span class="grow" />
+            <button v-if="!armed" class="btn ghost" type="button" @click="requestClose">
+              Cancel
+            </button>
+            <button
+              class="btn primary save"
+              type="button"
+              :disabled="!valid"
+              :aria-disabled="endBeforeStart ? 'true' : undefined"
+              @click="trySave"
+            >
+              <AppIcon name="check" size="sm" />{{ isNew ? 'Add stop' : 'Save' }}
+            </button>
+          </div>
+        </template>
+      </div>
     </template>
   </BottomSheet>
 </template>
@@ -442,5 +662,35 @@ function remove() {
 .tags .chip { min-height: 34px; border-color: var(--line); background: var(--surface); }
 .minor { align-items: flex-start; gap: 12px; cursor: pointer; }
 .bad { color: var(--bad); font-weight: 600; }
-@media (max-width: 380px) { .hide-xs { display: none; } }
+
+/* The Day select: 48 px, as tall as the time fields, with its own chevron (WebKit ignores a native select's height). */
+.daysel { position: relative; display: block; }
+.daysel .select { appearance: none; -webkit-appearance: none; height: 48px; min-height: 48px; padding: 0 40px 0 12px; line-height: 46px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.daysel-chev { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--fg-2); pointer-events: none; }
+
+/* Starts and Ends side by side at every width, the lines about them underneath. */
+.when { display: flex; flex-direction: column; gap: 8px; }
+.times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.times .input { min-height: 48px; }
+.lab { font-size: 13px; font-weight: 650; color: var(--fg-2); }
+.lab .hint { font-size: 12.5px; color: var(--fg-3); font-weight: 400; }
+.tline { display: flex; align-items: flex-start; gap: 8px; color: var(--fg-2); font-weight: 600; }
+.tline .i { flex: none; margin-top: 1px; color: var(--fg-3); }
+
+/* The footer: Delete stop as a quiet text button, Cancel and Save on the right; one line down to 320 px. */
+.ef { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.ef-row { display: flex; align-items: center; gap: 10px; }
+.ef-line { font-size: 15px; font-weight: 650; color: var(--fg); }
+.ef-line.small { font-size: 14px; color: var(--bad); }
+.ef-half { flex: 1 1 0; }
+.del { background: transparent; color: var(--bad); padding: 0 10px; margin-left: -10px; }
+.del.armed { background: var(--bad); color: var(--bg); margin-left: 0; padding: 0 16px; }
+@media (hover: hover) { .del:not(.armed):hover { background: var(--bad-soft); } }
+/* Save says why it cannot save yet when tapped (the end is before the start), so it stays tappable. */
+.save[aria-disabled="true"] { pointer-events: auto; }
+@media (max-width: 360px) {
+  .ef-row { gap: 8px; }
+  .ef-row .btn { padding: 0 12px; }
+  .ef-row .del:not(.armed) { padding: 0 8px; margin-left: -8px; }
+}
 </style>

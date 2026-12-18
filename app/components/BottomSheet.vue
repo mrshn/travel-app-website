@@ -118,6 +118,11 @@ const props = withDefaults(defineProps<{
   /** Hide the default header (e.g. when the content has its own picture header). */
   bare?: boolean
   size?: 'md' | 'lg'
+  /**
+   * The owner keeps the sheet open when asked to close (the stop editor with unsaved edits asks first): a swipe down
+   * past 90 px then springs back instead of leaving the panel where the finger let go.
+   */
+  guarded?: boolean
 }>(), { size: 'md' })
 const emit = defineEmits<{ close: [] }>()
 
@@ -246,7 +251,10 @@ function move(e: PointerEvent) {
 function up() {
   if (!dragging) return
   dragging = false
-  if (drag.value > 90) emit('close')
+  if (drag.value > 90) {
+    emit('close')
+    if (props.guarded) drag.value = 0
+  }
   else drag.value = 0
 }
 </script>

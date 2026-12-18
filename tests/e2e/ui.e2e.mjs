@@ -745,15 +745,16 @@ await test('C11 through the screens: a €30 cost on Sunday lunch, a new stop wi
     await page.getByRole('button', { name: /^Change: / }).click()
     await page.locator('.variant .seg button', { hasText: 'Sun 11' }).click()
     await until(async () => (await readProgress(page))?.variant === 'sun', 'the Colosseum day did not change')
-    // Delete the stop of your own in the stop editor (it asks first).
+    // Delete the stop of your own in the stop editor (two taps, slice 09: no browser dialog).
     await go(page, `plan?day=fri&stop=${snack}`)
     const sh = page.getByRole('dialog', { name: 'Evening snack' })
     await sh.waitFor()
     await sh.getByRole('button', { name: 'Edit stop' }).click()
     const ed2 = page.getByRole('dialog', { name: 'Edit stop' })
     await ed2.waitFor()
-    page.once('dialog', d => d.accept())
     await ed2.getByRole('button', { name: 'Delete stop' }).click()
+    await sleep(450)
+    await ed2.getByRole('button', { name: 'Tap again to delete' }).click()
     await ed2.waitFor({ state: 'detached' })
     await until(async () => !(await page.locator(`#stop-${snack}`).count()), 'the stop is still in the plan')
     all = await everything()
@@ -761,6 +762,187 @@ await test('C11 through the screens: a €30 cost on Sunday lunch, a new stop wi
     const rows = (await page.locator('button.crow').allInnerTexts()).map(flat)
     assert(rows.some(r => r.includes('Evening snack') && r.includes('€4.00')), `no orphaned "Evening snack" row: ${JSON.stringify(rows)}`)
     assert(rows.some(r => r.includes('Tavernaccia') && r.includes('€30.00')), `no Sunday lunch row: ${JSON.stringify(rows)}`)
+  }))
+
+// ---------- E: the stop editor keeps the plan intact (slice 09) ----------
+
+const LUNCH_ID = 'lunch-in-monti'
+/** Every stored copy of a Rome stop (the base list and each version's), with its list and day. */
+const romeCopies = (page, id) => page.evaluate(([tid, sid]) => (JSON.parse(localStorage.getItem('travel:trips:v1') || '[]').find(t => t.id === tid)?.days ?? [])
+  .flatMap(d => [['base', d.stops], ...Object.entries(d.variants ?? {}).map(([k, x]) => [k, x.stops])]
+    .flatMap(([list, stops]) => stops.filter(s => s.id === sid).map(s => ({ list, day: d.id, ...s })))), [TRIP, id])
+/** Opens the stop editor on Lunch in Monti (Sat 10, 13:15 to 14:30) from its stop sheet; returns the editor. */
+async function lunchEditor(page) {
+  await open(page, `plan?day=sat&stop=${LUNCH_ID}`)
+  const sh = page.getByRole('dialog', { name: 'Lunch in Monti' })
+  await sh.getByRole('button', { name: 'Edit stop' }).click()
+  const ed = page.getByRole('dialog', { name: 'Edit stop' })
+  await ed.waitFor()
+  return ed
+}
+/** Drags a sheet's top strip down by `dy` px (its grab bar, not the ×), as a finger would. */
+async function dragDown(page, sheet, dy) {
+  const box = await sheet.locator('.handle').boundingBox()
+  const x = box.x + box.width / 2
+  const y = box.y + 8
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y + dy / 3, { steps: 4 })
+  await page.mouse.move(x, y + dy, { steps: 6 })
+  await page.mouse.up()
+}
+
+await test('E1 the stop editor: moving Starts 30 min later moves Ends too, the duration line follows, the 05:00 hint shows only for a small-hours time, and the end-before-start error sits under Ends', () =>
+  withDevice({}, async ({ page }) => {
+    const ed = await lunchEditor(page)
+    const [start, end] = [ed.getByLabel('Starts'), ed.getByLabel(/^Ends/)]
+    assert(await start.inputValue() === '13:15' && await end.inputValue() === '14:30', 'not the stored times')
+    const line = ed.locator('.tline').first()
+    assert(flat(await line.innerText()) === '1 h 15 min', `duration: ${await line.innerText()}`)
+    assert(!(await ed.getByText('Times before 05:00').count()), 'the 05:00 hint shows at 13:15')
+    await start.fill('13:45')
+    await until(async () => await end.inputValue() === '15:00', `Ends did not move (${await end.inputValue()})`)
+    assert(flat(await line.innerText()) === '1 h 15 min', `duration after the move: ${await line.innerText()}`)
+    console.log('     Starts 13:15 to 13:45 moved Ends 14:30 to 15:00; the length stays 1 h 15 min')
+    // Past 05:00 the next morning Ends stays, and the line says the new length.
+    await start.fill('04:00')
+    await until(async () => (await ed.getByText('Times before 05:00 count as that night').count()) === 1, 'no 05:00 hint for 04:00')
+    assert(await end.inputValue() === '15:00', `Ends crossed 05:00: ${await end.inputValue()}`)
+    // 04:00 is that night (after midnight), so 15:00 is before it: the error under Ends, and Save says why.
+    const err = ed.getByText('The end is before the start.', { exact: true })
+    await err.waitFor()
+    const [eb, rb] = [await end.boundingBox(), await err.boundingBox()]
+    assert(rb.y >= eb.y + eb.height - 1 && rb.y - (eb.y + eb.height) < 24 && Math.abs(rb.x - eb.x) < 4, `the error is not under Ends: ${JSON.stringify({ eb, rb })}`)
+    assert(await end.getAttribute('aria-invalid') === 'true', 'Ends is not marked invalid')
+    await ed.getByRole('button', { name: 'Save', exact: true }).click()
+    await until(() => page.evaluate(() => document.activeElement?.getAttribute('type') === 'time' && !document.activeElement.required), 'a tap on Save did not move focus to Ends')
+    await until(async () => flat(await ed.locator('.ef [aria-live]').textContent()) === 'The end is before the start.', 'the reason was not announced')
+    assert((await romeCopies(page, LUNCH_ID)).every(c => c.start === 795), 'a blocked Save wrote the stop')
+    console.log('     a tap on the blocked Save focused Ends and said "The end is before the start."')
+  }))
+
+await test('E1 a new stop at 10:00: no 05:00 hint, no duration line, every field 16 px or more, the Day select as tall as the time fields', () =>
+  withDevice({ width: 320, height: 640 }, async ({ page }) => {
+    await open(page, 'plan?day=sat&edit=new')
+    const ed = page.getByRole('dialog', { name: 'Add a stop' })
+    await ed.waitFor()
+    await ed.getByLabel('Starts').fill('10:00')
+    assert(!(await ed.getByText('Times before 05:00').count()), 'the 05:00 hint shows at 10:00')
+    assert(!(await ed.locator('.tline').count()), 'a duration line with no end')
+    const sizes = await ed.locator('input:not([type="checkbox"]), select, textarea').evaluateAll(els => els.map(e => parseFloat(getComputedStyle(e).fontSize)))
+    assert(sizes.every(px => px >= 16), `a field under 16 px: ${sizes}`)
+    const [day, start] = [await ed.getByLabel('Day').boundingBox(), await ed.getByLabel('Starts').boundingBox()]
+    assert(day.height >= 47.5 && Math.abs(day.height - start.height) < 1.5, `Day ${day.height} px, Starts ${start.height} px`)
+    assert(await ed.getByLabel('Cost').getAttribute('inputmode') === 'decimal', 'the cost field has no decimal keyboard')
+    assert(await ed.getByLabel('What').getAttribute('enterkeyhint') === 'done', 'What has no enterkeyhint')
+    const side = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    assert(side <= 0, `sideways scroll ${side} px`)
+  }))
+
+await test('E2 Delete needs two taps and no browser dialog; a double tap does not delete; it reverts after 4 s', () =>
+  withDevice({}, async ({ page }) => {
+    const dialogs = []
+    page.on('dialog', (d) => {
+      dialogs.push(d.message())
+      void d.dismiss()
+    })
+    const ed = await lunchEditor(page)
+    const del = ed.getByRole('button', { name: 'Delete stop' })
+    assert(flat(await del.innerText()) === 'Delete stop', `the footer button: ${await del.innerText()}`)
+    await del.dblclick()
+    await sleep(300)
+    assert((await romeCopies(page, LUNCH_ID)).length > 0, 'a double tap deleted the stop')
+    const again = ed.getByRole('button', { name: 'Tap again to delete' })
+    await again.waitFor()
+    // It goes back to "Delete stop" after 4 s.
+    await ed.getByRole('button', { name: 'Delete stop' }).waitFor({ timeout: 5000 })
+    await ed.getByRole('button', { name: 'Delete stop' }).click()
+    await sleep(450)
+    await again.click()
+    await toastWith(page, 'Stop deleted')
+    await ed.waitFor({ state: 'detached' })
+    await until(async () => !(await romeCopies(page, LUNCH_ID)).some(c => c.list === 'base' && c.day === 'sat'), 'the stop is still in the plan')
+    assert(!dialogs.length, `a browser dialog: ${dialogs.join(' / ')}`)
+    assert(!(await page.getByRole('dialog').count()), 'a sheet is still open after the delete')
+    console.log('     a double tap kept the stop; Delete stop, then Tap again to delete, deleted it with no browser dialog')
+  }))
+
+await test('E3 an unsaved edit survives a tap on the backdrop, Escape and the ×: "Discard your changes?", Keep editing keeps the text; Discard closes; with no edit the backdrop closes at once', () =>
+  withDevice({}, async ({ page }) => {
+    const ed = await lunchEditor(page)
+    const what = ed.getByLabel('What')
+    await what.fill('Lunch in Monti, Zia Rosetta')
+    const ask = ed.getByText('Discard your changes?', { exact: true })
+    for (const how of ['backdrop', 'Escape', '×']) {
+      if (how === 'backdrop') await page.mouse.click(195, 6)
+      else if (how === 'Escape') await page.keyboard.press('Escape')
+      else await ed.getByRole('button', { name: 'Close' }).click()
+      await ask.waitFor({ timeout: 3000 })
+      assert(await page.evaluate(() => document.activeElement?.textContent?.trim()) === 'Keep editing', `${how}: focus is not on Keep editing`)
+      await ed.getByRole('button', { name: 'Keep editing' }).click()
+      await ask.waitFor({ state: 'detached' })
+      assert(await what.inputValue() === 'Lunch in Monti, Zia Rosetta', `${how}: the typed text was lost`)
+      assert(new URL(page.url()).searchParams.get('edit') === LUNCH_ID, `${how}: the editor left the URL`)
+    }
+    console.log('     an unsaved edit survived a tap on the backdrop, Escape and the ×')
+    await page.mouse.click(195, 6)
+    await ed.getByRole('button', { name: 'Discard' }).click()
+    await ed.waitFor({ state: 'detached' })
+    assert((await romeCopies(page, LUNCH_ID)).every(c => c.title === 'Lunch in Monti'), 'Discard saved the text')
+    // No edit: the backdrop closes the editor at once, as before.
+    await page.getByRole('dialog', { name: 'Lunch in Monti' }).getByRole('button', { name: 'Edit stop' }).click()
+    const ed2 = page.getByRole('dialog', { name: 'Edit stop' })
+    await ed2.waitFor()
+    await page.mouse.click(195, 6)
+    await ed2.waitFor({ state: 'detached', timeout: 3000 })
+  }))
+
+await test('E4 a swipe down past 90 px with an unsaved edit, then Keep editing: the sheet stays in place with no transform and the text kept; with no edit the editor and the stop sheet still close by a swipe', () =>
+  withDevice({}, async ({ page }) => {
+    const ed = await lunchEditor(page)
+    await ed.getByLabel('What').fill('Lunch at Ai Tre Scalini')
+    const before = await ed.boundingBox()
+    await dragDown(page, ed, 180)
+    await ed.getByText('Discard your changes?', { exact: true }).waitFor({ timeout: 3000 })
+    await ed.getByRole('button', { name: 'Keep editing' }).click()
+    await until(() => ed.evaluate(el => getComputedStyle(el).transform === 'none' && !el.style.transform), 'the sheet kept a transform')
+    const after = await ed.boundingBox()
+    assert(Math.abs(after.y - before.y) < 1, `the sheet moved: ${before.y} to ${after.y}`)
+    assert(await ed.getByLabel('What').inputValue() === 'Lunch at Ai Tre Scalini', 'the typed text was lost')
+    console.log(`     swipe down 180 px, then Keep editing: the sheet at y ${after.y} (was ${before.y}), no transform, the text kept`)
+    await ed.getByRole('button', { name: 'Close' }).click()
+    await ed.getByRole('button', { name: 'Discard' }).click()
+    await ed.waitFor({ state: 'detached' })
+    // No edit: a swipe closes the editor, and then the stop sheet, as before.
+    const sh = page.getByRole('dialog', { name: 'Lunch in Monti' })
+    await sh.getByRole('button', { name: 'Edit stop' }).click()
+    const ed2 = page.getByRole('dialog', { name: 'Edit stop' })
+    await ed2.waitFor()
+    await dragDown(page, ed2, 180)
+    await ed2.waitFor({ state: 'detached', timeout: 3000 })
+    await dragDown(page, sh, 180)
+    await sh.waitFor({ state: 'detached', timeout: 3000 })
+  }))
+
+await test('E5 Save from the stop sheet: Ends moved with Starts, the editor and the stop sheet close, the row is outlined on Plan, "Stop updated"', () =>
+  withDevice({}, async ({ page }) => {
+    const ed = await lunchEditor(page)
+    await ed.getByLabel('Starts').fill('13:45')
+    await until(async () => await ed.getByLabel(/^Ends/).inputValue() === '15:00', 'Ends did not move')
+    await ed.getByRole('button', { name: 'Save', exact: true }).click()
+    await toastWith(page, 'Stop updated')
+    await ed.waitFor({ state: 'detached' })
+    await page.getByRole('dialog', { name: 'Lunch in Monti' }).waitFor({ state: 'detached', timeout: 3000 })
+    const row = page.locator(`#stop-${LUNCH_ID}`)
+    await until(() => row.evaluate(el => el.classList.contains('flash') && getComputedStyle(el).outlineStyle === 'solid'), 'the row is not outlined', 1800)
+    const box = await row.boundingBox()
+    assert(box.y >= 0 && box.y + box.height <= 844, `the row is not in view: ${JSON.stringify(box)}`)
+    const u = new URL(page.url())
+    assert(!u.searchParams.get('stop') && !u.searchParams.get('edit') && u.searchParams.get('day') === 'sat', `URL: ${u.search}`)
+    const saved = (await romeCopies(page, LUNCH_ID)).find(c => c.list === 'base' && c.day === 'sat')
+    assert(saved.start === 825 && saved.end === 900, `saved: ${saved.start} to ${saved.end}`)
+    await until(() => row.evaluate(el => !el.classList.contains('flash')), 'the outline stayed', 3000)
+    console.log('     after Save: the stop sheet closed, the row outlined for 2 s, saved 13:45 to 15:00')
   }))
 
 // ---------- the toasts keep clear of the cost pad (wave-2 fix) ----------
