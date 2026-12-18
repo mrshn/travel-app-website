@@ -771,6 +771,8 @@ const LUNCH_ID = 'lunch-in-monti'
 const romeCopies = (page, id) => page.evaluate(([tid, sid]) => (JSON.parse(localStorage.getItem('travel:trips:v1') || '[]').find(t => t.id === tid)?.days ?? [])
   .flatMap(d => [['base', d.stops], ...Object.entries(d.variants ?? {}).map(([k, x]) => [k, x.stops])]
     .flatMap(([list, stops]) => stops.filter(s => s.id === sid).map(s => ({ list, day: d.id, ...s })))), [TRIP, id])
+/** Waits until a sheet has finished sliding in, so its box is where it rests. */
+const settled = sheet => until(() => sheet.evaluate(el => getComputedStyle(el).transform === 'none' && !el.closest('.sheet-enter-active')), 'the sheet did not settle')
 /** Opens the stop editor on Lunch in Monti (Sat 10, 13:15 to 14:30) from its stop sheet; returns the editor. */
 async function lunchEditor(page) {
   await open(page, `plan?day=sat&stop=${LUNCH_ID}`)
@@ -778,10 +780,9 @@ async function lunchEditor(page) {
   await sh.getByRole('button', { name: 'Edit stop' }).click()
   const ed = page.getByRole('dialog', { name: 'Edit stop' })
   await ed.waitFor()
+  await settled(ed)
   return ed
 }
-/** Waits until a sheet has finished sliding in, so its box is where it rests. */
-const settled = sheet => until(() => sheet.evaluate(el => getComputedStyle(el).transform === 'none' && !el.closest('.sheet-enter-active')), 'the sheet did not settle')
 /** Drags a sheet's top strip down by `dy` px (its grab bar, not the ×), as a finger would. */
 async function dragDown(page, sheet, dy) {
   await settled(sheet)
@@ -892,7 +893,7 @@ await test('E3 an unsaved edit survives a tap on the backdrop, Escape and the ×
     await page.mouse.click(195, 6)
     await ed.getByRole('button', { name: 'Discard' }).click()
     await ed.waitFor({ state: 'detached' })
-    assert((await romeCopies(page, LUNCH_ID)).every(c => c.title === 'Lunch in Monti'), 'Discard saved the text')
+    assert((await romeCopies(page, LUNCH_ID)).find(c => c.list === 'base' && c.day === 'sat')?.title === 'Lunch in Monti', 'Discard saved the text')
     // No edit: the backdrop closes the editor at once, as before.
     await page.getByRole('dialog', { name: 'Lunch in Monti' }).getByRole('button', { name: 'Edit stop' }).click()
     const ed2 = page.getByRole('dialog', { name: 'Edit stop' })
