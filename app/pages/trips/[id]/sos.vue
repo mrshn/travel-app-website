@@ -56,8 +56,7 @@ async function copyAddress() {
         </div>
       </section>
       <NuxtLink class="fix" :to="`/trips/${trip.id}/settings`">
-        <span>Wrong place? Fix the address and the pin in Trip settings</span>
-        <AppIcon name="chevr" size="sm" class="fchev" />
+        <span class="ft"><span class="u">Wrong place? Fix the address and the pin in Trip settings</span><AppIcon name="chevr" size="sm" class="fchev" /></span>
       </NuxtLink>
     </template>
 
@@ -102,9 +101,9 @@ async function copyAddress() {
 .more-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .more-acts .btn { flex: 1 1 140px; }
 .fix { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: 2px 0 12px; padding: 6px 4px; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--accent); text-decoration: none; border-radius: 10px; }
-.fix span { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.fix .u { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .fix:active { background: var(--surface-2); }
-.fchev { flex: none; }
+.fchev { display: inline-block; vertical-align: -3px; margin-left: 2px; }
 .notes { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .note { display: flex; flex-direction: column; }
 .steps { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
